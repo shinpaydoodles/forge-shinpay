@@ -3,19 +3,15 @@
   "name": "Supabase Auth",
   "description": "Authentication service, provider, and hooks using Supabase Auth.",
   "category": "feature",
-  "frameworks": [
-    "react-vite-ts"
-  ],
-  "requires": [
-    "supabase"
-  ],
-  "dependencies": [
-    "@supabase/supabase-js"
-  ],
+  "frameworks": ["react-vite-ts"],
+  "requires": ["supabase"],
+  "dependencies": ["@supabase/supabase-js@^2.0.0"],
   "files": [
     {
       "source": "./files/auth",
       "destination": "./src/auth"
     }
-  ]
+  ],
+  "version": "1.0.0",
+  "documentationUrl": "https://supabase.com/docs/guides/auth"
 }

@@ -3,16 +3,14 @@
   "name": "TanStack Query",
   "description": "Server-state management and data fetching setup.",
   "category": "feature",
-  "frameworks": [
-    "react-vite-ts"
-  ],
-  "dependencies": [
-    "@tanstack/react-query"
-  ],
+  "frameworks": ["react-vite-ts"],
+  "dependencies": ["@tanstack/react-query@^5.0.0"],
   "files": [
     {
       "source": "./files/query",
       "destination": "./src/query"
     }
-  ]
+  ],
+  "version": "1.0.0",
+  "documentationUrl": "https://tanstack.com/query/latest/docs/framework/react/overview"
 }

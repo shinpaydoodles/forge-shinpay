@@ -11,7 +11,7 @@ export class InstallerError extends Error {
   constructor(
     message: string,
     public readonly code: InstallerErrorCode,
-    public readonly cause?: unknown
+    public readonly cause?: unknown,
   ) {
     super(message);
 

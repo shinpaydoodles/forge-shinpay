@@ -1,27 +1,18 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { detectPackageManager, type PackageManager } from "./package-manager.js";
+import {
+  detectPackageManager,
+  type PackageManager,
+} from "./package-manager.js";
 import { readProjectState } from "./state.js";
 import type { StackId } from "../config/stacks.js";
 import { readJson } from "../utils/files.js";
 
-export type Framework =
-  | "react-vite"
-  | "expo"
-  | "laravel"
-  | "unknown";
+export type Framework = "react-vite" | "expo" | "laravel" | "unknown";
 
-export type Language =
-  | "typescript"
-  | "javascript"
-  | "php"
-  | "unknown";
+export type Language = "typescript" | "javascript" | "php" | "unknown";
 
-export type Styling =
-  | "tailwind"
-  | "nativewind"
-  | "css"
-  | "unknown";
+export type Styling = "tailwind" | "nativewind" | "css" | "unknown";
 
 export interface ProjectInfo {
   root: string;
@@ -57,12 +48,9 @@ async function exists(filePath: string) {
 }
 
 async function readPackageJson(
-  projectRoot: string
+  projectRoot: string,
 ): Promise<Record<string, unknown> | null> {
-  const packagePath = path.join(
-    projectRoot,
-    "package.json"
-  );
+  const packagePath = path.join(projectRoot, "package.json");
 
   if (!(await exists(packagePath))) {
     return null;
@@ -73,22 +61,23 @@ async function readPackageJson(
 
 function hasDependency(
   packageJson: Record<string, unknown> | null,
-  dependency: string
+  dependency: string,
 ) {
   if (!packageJson) {
     return false;
   }
 
-  return [packageJson.dependencies, packageJson.devDependencies].some(group =>
-    !!group && typeof group === "object" && Object.hasOwn(group, dependency));
+  return [packageJson.dependencies, packageJson.devDependencies].some(
+    (group) =>
+      !!group && typeof group === "object" && Object.hasOwn(group, dependency),
+  );
 }
 
 export async function detectProject(
-  projectRoot = process.cwd()
+  projectRoot = process.cwd(),
 ): Promise<ProjectInfo> {
   const state = await readProjectState(projectRoot);
-  const packageJson =
-    await readPackageJson(projectRoot);
+  const packageJson = await readPackageJson(projectRoot);
 
   let framework: Framework = "unknown";
   let language: Language = "unknown";
@@ -119,29 +108,22 @@ export async function detectProject(
   }
 
   // NativeWind
-  if (
-    hasDependency(packageJson, "nativewind")
-  ) {
+  if (hasDependency(packageJson, "nativewind")) {
     styling = "nativewind";
   }
 
   // Tailwind
-  else if (
-    hasDependency(packageJson, "tailwindcss")
-  ) {
+  else if (hasDependency(packageJson, "tailwindcss")) {
     styling = "tailwind";
   }
 
   // Basic Vite CSS
-  else if (
-    await exists(
-      path.join(projectRoot, "src", "index.css")
-    )
-  ) {
+  else if (await exists(path.join(projectRoot, "src", "index.css"))) {
     styling = "css";
   }
 
-  const packageManager = framework === "laravel" &&
+  const packageManager =
+    framework === "laravel" &&
     (await exists(path.join(projectRoot, "composer.lock")))
       ? "composer"
       : await detectPackageManager(projectRoot);

@@ -3,12 +3,8 @@
   "name": "Supabase",
   "description": "Supabase client configuration and environment setup.",
   "category": "feature",
-  "frameworks": [
-    "react-vite-ts"
-  ],
-  "dependencies": [
-    "@supabase/supabase-js"
-  ],
+  "frameworks": ["react-vite-ts"],
+  "dependencies": ["@supabase/supabase-js@^2.0.0"],
   "files": [
     {
       "source": "./files/supabase.ts",
@@ -18,5 +14,7 @@
       "source": "./files/.env.example",
       "destination": "./.env.example"
     }
-  ]
+  ],
+  "version": "1.0.0",
+  "documentationUrl": "https://supabase.com/docs/reference/javascript/initializing"
 }

@@ -10,7 +10,10 @@ export interface ForgeProjectState {
   installed: string[];
   packageManager?: PackageManager;
   stack?: StackId;
-  features?: Record<string, { version: string; installedAt: string; files: Record<string, string> }>;
+  features?: Record<
+    string,
+    { version: string; installedAt: string; files: Record<string, string> }
+  >;
 }
 
 const DEFAULT_STATE: ForgeProjectState = {
@@ -20,46 +23,71 @@ const DEFAULT_STATE: ForgeProjectState = {
 
 function invalidState(statePath: string, reason: string): Error {
   return new Error(
-    `Invalid Forge state at ${statePath}: ${reason}. Fix the file or move it aside to start with fresh state.`
+    `Invalid Forge state at ${statePath}: ${reason}. Fix the file or move it aside to start with fresh state.`,
   );
 }
 
 function normalizeProjectState(
   value: unknown,
-  statePath: string
+  statePath: string,
 ): ForgeProjectState {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw invalidState(statePath, "expected a JSON object");
   }
 
   const state = value as Record<string, unknown>;
-  const version = state.version === undefined
-    ? DEFAULT_STATE.version
-    : state.version;
-  const installed = state.installed === undefined
-    ? []
-    : state.installed;
+  const version =
+    state.version === undefined ? DEFAULT_STATE.version : state.version;
+  const installed = state.installed === undefined ? [] : state.installed;
 
   if (version !== 1) {
-    throw invalidState(statePath, 'unsupported schema version; this Forge supports version 1');
+    throw invalidState(
+      statePath,
+      "unsupported schema version; this Forge supports version 1",
+    );
   }
-  if (!Array.isArray(installed) || !installed.every((id) => typeof id === "string" && /^[a-z][a-z0-9-]*$/.test(id))) {
+  if (
+    !Array.isArray(installed) ||
+    !installed.every(
+      (id) => typeof id === "string" && /^[a-z][a-z0-9-]*$/.test(id),
+    )
+  ) {
     throw invalidState(statePath, '"installed" must be an array of strings');
   }
-  if (state.packageManager !== undefined && !isPackageManager(state.packageManager)) {
-    throw invalidState(statePath, '"packageManager" must be npm, pnpm, yarn, or bun');
+  if (
+    state.packageManager !== undefined &&
+    !isPackageManager(state.packageManager)
+  ) {
+    throw invalidState(
+      statePath,
+      '"packageManager" must be npm, pnpm, yarn, or bun',
+    );
   }
   if (state.stack !== undefined && !isStackId(state.stack)) {
     throw invalidState(statePath, '"stack" must be a supported Forge stack');
   }
 
   if (state.features !== undefined) {
-    if (!state.features || typeof state.features !== "object" || Array.isArray(state.features)) throw invalidState(statePath, '"features" must be an object');
+    if (
+      !state.features ||
+      typeof state.features !== "object" ||
+      Array.isArray(state.features)
+    )
+      throw invalidState(statePath, '"features" must be an object');
     for (const metadata of Object.values(state.features)) {
-      if (!metadata || typeof metadata !== "object" || typeof metadata.version !== "string" ||
-          typeof metadata.installedAt !== "string" || !Number.isFinite(Date.parse(metadata.installedAt)) ||
-          !metadata.files || typeof metadata.files !== "object" || Array.isArray(metadata.files) ||
-          !Object.values(metadata.files).every(hash => typeof hash === "string" && /^[a-f0-9]{64}$/.test(hash))) {
+      if (
+        !metadata ||
+        typeof metadata !== "object" ||
+        typeof metadata.version !== "string" ||
+        typeof metadata.installedAt !== "string" ||
+        !Number.isFinite(Date.parse(metadata.installedAt)) ||
+        !metadata.files ||
+        typeof metadata.files !== "object" ||
+        Array.isArray(metadata.files) ||
+        !Object.values(metadata.files).every(
+          (hash) => typeof hash === "string" && /^[a-f0-9]{64}$/.test(hash),
+        )
+      ) {
         throw invalidState(statePath, "invalid feature metadata");
       }
     }
@@ -71,26 +99,18 @@ function normalizeProjectState(
     ...(state.packageManager === undefined
       ? {}
       : { packageManager: state.packageManager as PackageManager }),
-    ...(state.stack === undefined
-      ? {}
-      : { stack: state.stack as StackId }),
+    ...(state.stack === undefined ? {} : { stack: state.stack as StackId }),
   };
 }
 
-function getStatePath(
-  projectRoot: string
-) {
-  return path.join(
-    projectRoot,
-    ".forge.json"
-  );
+function getStatePath(projectRoot: string) {
+  return path.join(projectRoot, ".forge.json");
 }
 
 export async function readProjectState(
-  projectRoot: string
+  projectRoot: string,
 ): Promise<ForgeProjectState> {
-  const statePath =
-    getStatePath(projectRoot);
+  const statePath = getStatePath(projectRoot);
 
   let contents: string;
   try {
@@ -114,54 +134,37 @@ export async function readProjectState(
 
 export async function writeProjectState(
   projectRoot: string,
-  state: ForgeProjectState
+  state: ForgeProjectState,
 ) {
   const statePath = await containedPath(projectRoot, ".forge.json");
-  await atomicWrite(statePath, JSON.stringify(normalizeProjectState(state, statePath), null, 2) + "\n");
+  await atomicWrite(
+    statePath,
+    JSON.stringify(normalizeProjectState(state, statePath), null, 2) + "\n",
+  );
 }
 
 export async function markInstalled(
   projectRoot: string,
-  boilerplateId: string
+  boilerplateId: string,
 ) {
-  const state =
-    await readProjectState(
-      projectRoot
-    );
+  const state = await readProjectState(projectRoot);
 
-  if (
-    !state.installed.includes(
-      boilerplateId
-    )
-  ) {
-    state.installed.push(
-      boilerplateId
-    );
+  if (!state.installed.includes(boilerplateId)) {
+    state.installed.push(boilerplateId);
   }
 
-  await writeProjectState(
-    projectRoot,
-    state
-  );
+  await writeProjectState(projectRoot, state);
 }
 
-export async function isInstalled(
-  projectRoot: string,
-  boilerplateId: string
-) {
-  const state =
-    await readProjectState(
-      projectRoot
-    );
+export async function isInstalled(projectRoot: string, boilerplateId: string) {
+  const state = await readProjectState(projectRoot);
 
-  return state.installed.includes(
-    boilerplateId
-  );
+  return state.installed.includes(boilerplateId);
 }
 
 export async function setPackageManager(
   projectRoot: string,
-  packageManager: PackageManager
+  packageManager: PackageManager,
 ) {
   const state = await readProjectState(projectRoot);
   await writeProjectState(projectRoot, {
@@ -173,7 +176,7 @@ export async function setPackageManager(
 export async function setProjectMetadata(
   projectRoot: string,
   stack: StackId,
-  packageManager: PackageManager
+  packageManager: PackageManager,
 ) {
   const state = await readProjectState(projectRoot);
   await writeProjectState(projectRoot, {

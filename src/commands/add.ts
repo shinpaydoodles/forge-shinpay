@@ -5,22 +5,44 @@ import { createInstallPlan, type InstallPlan } from "../boilerplates/plan.js";
 import { applyInstallPlan } from "../boilerplates/installer.js";
 import { detectProject } from "../project/detector.js";
 import { getProjectStackId } from "../boilerplates/compatibility.js";
-import { isPackageManager, type PackageManager } from "../project/package-manager.js";
+import {
+  isPackageManager,
+  type PackageManager,
+} from "../project/package-manager.js";
 import { ForgeError } from "../utils/errors.js";
 import { header, requireInteractive } from "../utils/ui.js";
 import { readProjectState } from "../project/state.js";
 
-export interface AddOptions { yes?: boolean; dryRun?: boolean; repair?: boolean; verify?: boolean; keepExisting?: boolean; packageManager?: string }
+export interface AddOptions {
+  yes?: boolean;
+  dryRun?: boolean;
+  repair?: boolean;
+  verify?: boolean;
+  keepExisting?: boolean;
+  packageManager?: string;
+}
 export function printPlan(plan: InstallPlan) {
-  console.log(`Package manager: ${plan.manager}\nRequested: ${plan.requested.join(", ")}\nInstallation order: ${plan.features.map(f => f.id).join(" -> ")}`);
+  console.log(
+    `Package manager: ${plan.manager}\nRequested: ${plan.requested.join(", ")}\nInstallation order: ${plan.features.map((f) => f.id).join(" -> ")}`,
+  );
   for (const feature of plan.features) {
     console.log(`\n${feature.id}: ${feature.status}`);
-    for (const file of feature.files) console.log(`  ${file.action.padEnd(10)} ${file.relative}`);
-    if (feature.missingDependencies.length) console.log(`  Missing packages: ${feature.missingDependencies.join(", ")}`);
+    for (const file of feature.files)
+      console.log(`  ${file.action.padEnd(10)} ${file.relative}`);
+    if (feature.missingDependencies.length)
+      console.log(
+        `  Missing packages: ${feature.missingDependencies.join(", ")}`,
+      );
   }
-  console.log("\nConfiguration: update .forge.json after successful installation; provider wiring remains manual.");
-  for (const command of plan.commands) console.log(`  ${command.command} ${command.args.join(" ")}`);
-  if (plan.manager === "yarn" && plan.commands.length) console.log("  Scripts disabled using YARN_ENABLE_SCRIPTS=false; Yarn 1 also receives --ignore-scripts.");
+  console.log(
+    "\nConfiguration: update .forge.json after successful installation; provider wiring remains manual.",
+  );
+  for (const command of plan.commands)
+    console.log(`  ${command.command} ${command.args.join(" ")}`);
+  if (plan.manager === "yarn" && plan.commands.length)
+    console.log(
+      "  Scripts disabled using YARN_ENABLE_SCRIPTS=false; Yarn 1 also receives --ignore-scripts.",
+    );
   if (!plan.commands.length) console.log("No dependency installation needed.");
   for (const warning of plan.warnings) console.log(`[WARN] ${warning}`);
 }
@@ -28,71 +50,151 @@ function distance(a: string, b: string): number {
   let row = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
     const next = [i];
-    for (let j = 1; j <= b.length; j++) next[j] = Math.min(next[j - 1] + 1, row[j] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    for (let j = 1; j <= b.length; j++)
+      next[j] = Math.min(
+        next[j - 1] + 1,
+        row[j] + 1,
+        row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
     row = next;
   }
   return row[b.length];
 }
-export async function addFeatures(ids: string[] = [], options: AddOptions = {}, root = process.cwd()) {
+export async function addFeatures(
+  ids: string[] = [],
+  options: AddOptions = {},
+  root = process.cwd(),
+) {
   header("Add features");
   let manager: PackageManager | undefined;
   if (options.packageManager) {
-    if (!isPackageManager(options.packageManager)) throw new ForgeError("Choose npm, pnpm, yarn or bun.", "INPUT_ERROR");
+    if (!isPackageManager(options.packageManager))
+      throw new ForgeError("Choose npm, pnpm, yarn or bun.", "INPUT_ERROR");
     manager = options.packageManager;
   }
   const registry = await loadRegistry();
   const state = await readProjectState(root);
+  const projectStack = getProjectStackId(await detectProject(root));
+  if (projectStack === "unknown")
+    throw new ForgeError(
+      "Forge could not identify this project. Run forge info or use a supported project directory.",
+      "PROJECT_ERROR",
+    );
   if (!ids.length) {
     requireInteractive();
-    const stack = getProjectStackId(await detectProject(root));
-    ids = await checkbox({ message: "Select features:", choices: [...registry.values()].map(({ manifest: m }) => ({
-      name: `[${m.category ?? "feature"}] ${m.name}${state.installed.includes(m.id) ? " (tracked)" : ""}`,
-      value: m.id, disabled: !m.frameworks.includes(stack) ? `Requires ${m.frameworks.join(", ")}` : false,
-    })) });
-    if (!ids.length) { console.log("No features selected."); return; }
+    const stack = projectStack;
+    ids = await checkbox({
+      message: "Select features:",
+      choices: [...registry.values()].map(({ manifest: m }) => ({
+        name: `[${m.category ?? "feature"}] ${m.name}${state.installed.includes(m.id) ? " (tracked)" : ""}`,
+        value: m.id,
+        disabled: !m.frameworks.includes(stack)
+          ? `Requires ${m.frameworks.join(", ")}`
+          : false,
+      })),
+    });
+    if (!ids.length) {
+      console.log("No features selected.");
+      return;
+    }
   }
-  for (const id of ids) if (!registry.has(id)) {
-    const suggestions = [...registry.keys()].filter(key => distance(id.slice(0, 100), key) <= 3).sort();
-    throw new ForgeError(`Unknown feature. ${suggestions.length ? `Did you mean ${suggestions.join(", ")}?` : "Use forge templates list."}`, "UNKNOWN_TEMPLATE");
-  }
+  for (const id of ids)
+    if (!registry.has(id)) {
+      const suggestions = [...registry.keys()]
+        .filter((key) => distance(id.slice(0, 100), key) <= 3)
+        .sort();
+      throw new ForgeError(
+        `Unknown feature. ${suggestions.length ? `Did you mean ${suggestions.join(", ")}?` : "Use forge templates list."}`,
+        "UNKNOWN_TEMPLATE",
+      );
+    }
   const plan = await createInstallPlan(ids, root, manager, registry);
   printPlan(plan);
   if (options.dryRun || options.verify) {
-    if (options.verify && plan.features.some(f => f.status !== "installed" && f.status !== "untracked")) process.exitCode = 1;
+    if (
+      options.verify &&
+      plan.features.some(
+        (f) => f.status !== "installed" && f.status !== "untracked",
+      )
+    )
+      process.exitCode = 1;
     return;
   }
-  const duplicate = plan.features.every(f => f.status === "installed");
+  const duplicate = plan.features.every((f) => f.status === "installed");
   if (duplicate) {
     console.log("\nSelected features are already installed.");
     if (options.yes || !process.stdin.isTTY) return;
-    const action = await select({ message: "What would you like to do?", choices: [
-      { name: "Skip", value: "skip" }, { name: "Verify installation", value: "verify" },
-      { name: "Repair configuration", value: "repair" }, { name: "Cancel", value: "cancel" },
-    ] });
-    if (action === "verify" || action === "repair") console.log("Required packages and generated files are present. Customized files were preserved. Use forge doctor for provider and environment checks.");
+    const action = await select({
+      message: "What would you like to do?",
+      choices: [
+        { name: "Skip", value: "skip" },
+        { name: "Verify installation", value: "verify" },
+        { name: "Repair configuration", value: "repair" },
+        { name: "Cancel", value: "cancel" },
+      ],
+    });
+    if (action === "verify" || action === "repair")
+      console.log(
+        "Required packages and generated files are present. Customized files were preserved. Use forge doctor for provider and environment checks.",
+      );
     return;
   }
-  if (plan.features.some(f => f.files.some(file => file.action === "conflict")) && !options.keepExisting) {
+  if (
+    plan.features.some((f) =>
+      f.files.some((file) => file.action === "conflict"),
+    ) &&
+    !options.keepExisting
+  ) {
     requireInteractive();
-    const action = await select({ message: "Existing files differ from templates. Choose an action:", choices: [
-      { name: "Keep existing files and create missing files", value: "keep" }, { name: "Cancel installation", value: "cancel" },
-    ] });
-    if (action === "cancel") { console.log("Installation cancelled."); return; }
+    const action = await select({
+      message: "Existing files differ from templates. Choose an action:",
+      choices: [
+        { name: "Keep existing files and create missing files", value: "keep" },
+        { name: "Cancel installation", value: "cancel" },
+      ],
+    });
+    if (action === "cancel") {
+      console.log("Installation cancelled.");
+      return;
+    }
     options.keepExisting = true;
   }
   if (!options.yes) {
     requireInteractive();
-    if (!(await confirm({ message: "Apply this installation plan?", default: false }))) { console.log("Installation cancelled."); return; }
+    if (
+      !(await confirm({
+        message: "Apply this installation plan?",
+        default: false,
+      }))
+    ) {
+      console.log("Installation cancelled.");
+      return;
+    }
   }
   await applyInstallPlan(plan, options);
-  console.log("\nFeature files and dependencies installed. Run forge doctor to check any remaining application setup.");
+  console.log(
+    "\nFeature files and dependencies installed. Run forge doctor to check any remaining application setup.",
+  );
 }
-export const addCommand = new Command("add").description("Install or safely repair add-on features")
+export const addCommand = new Command("add")
+  .description("Install or safely repair add-on features")
   .argument("[features...]", "Feature IDs")
-  .option("--dry-run", "Show the plan without writes or package-manager execution")
-  .option("--verify", "Read-only feature verification; exit 1 for incomplete features")
-  .option("--repair", "Create missing files and install missing dependencies, preserving customized files")
+  .option(
+    "--dry-run",
+    "Show the plan without writes or package-manager execution",
+  )
+  .option(
+    "--verify",
+    "Read-only feature verification; exit 1 for incomplete features",
+  )
+  .option(
+    "--repair",
+    "Create missing files and install missing dependencies, preserving customized files",
+  )
   .option("--keep-existing", "Explicitly keep conflicting existing files")
-  .option("--package-manager <manager>", "Explicit package manager (conflicting metadata blocks installation)")
+  .option(
+    "--package-manager <manager>",
+    "Explicit package manager (conflicting metadata blocks installation)",
+  )
   .option("-y, --yes", "Accept the displayed installation plan")
   .action((ids: string[], options: AddOptions) => addFeatures(ids, options));

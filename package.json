@@ -1,11 +1,33 @@
 {
   "name": "project-cli",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Safe project scaffolding and reusable feature installation",
+  "main": "./dist/index.js",
+  "engines": {
+    "node": "^22.13.0 || >=24.0.0"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "boilerplates",
+    "README.md",
+    "CONTRIBUTING.md",
+    "ROADMAP.md",
+    "docs"
+  ],
   "scripts": {
     "build": "tsc",
-    "dev": "tsx src/index.ts"
+    "dev": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . && npm run typecheck",
+    "format": "prettier --write src tests scripts docs *.json *.md *.mjs .github/workflows/*.yml boilerplates/**/template.json",
+    "format:check": "prettier --check src tests scripts docs *.json *.md *.mjs .github/workflows/*.yml boilerplates/**/template.json",
+    "test": "npm run build && node --test tests/*.test.js",
+    "test:smoke": "npm run build && node scripts/smoke.mjs",
+    "check": "npm run lint && npm run format:check && npm test",
+    "prepack": "npm run build",
+    "pack:check": "npm pack --dry-run",
+    "test:managers": "npm run build && node scripts/managers-smoke.mjs"
   },
   "bin": {
     "forge": "./bin/forge.js"
