@@ -173,7 +173,8 @@ test('dependency failure leaves feature files and Forge state untouched', async 
 });
 test('mid-install state change rolls back copied files and preserves the other state', async t => {
   const root = await fixture(t);
-  await assert.rejects(applyInstallPlan(await createInstallPlan(['zustand'], root), { verifyManager: false, runner: async () => {
+  await assert.rejects(applyInstallPlan(await createInstallPlan(['zustand'], root), { verifyManager: false, runner: async (command, args, cwd) => {
+    await fakeRunner(command, args, cwd);
     await writeProjectState(root, { version: 1, installed: ['other'] });
   } }), /rolled back/);
   assert.deepEqual((await readProjectState(root)).installed, ['other']);

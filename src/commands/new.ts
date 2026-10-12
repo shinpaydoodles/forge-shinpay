@@ -1,438 +1,105 @@
 import { Command } from "commander";
-import {
-  input,
-  select,
-  confirm,
-  checkbox,
-} from "@inquirer/prompts";
-import chalk from "chalk";
-import { lstatSync } from "node:fs";
+import { input, select, confirm, checkbox } from "@inquirer/prompts";
+import fs from "node:fs/promises";
 import path from "node:path";
+import { generateReactProject } from "../generators/react.js";
+import { generateExpoProject } from "../generators/expo.js";
+import { setupTailwind } from "../setup/tailwind.js";
+import { setProjectMetadata } from "../project/state.js";
+import { isPackageManager, verifyPackageManager, runProcess, type PackageManager, type Runner } from "../project/package-manager.js";
+import { inspectDestination, validateProjectName } from "../project/destination.js";
+import { createInstallPlan } from "../boilerplates/plan.js";
+import { applyInstallPlan } from "../boilerplates/installer.js";
+import { loadRegistry, resolveTemplates } from "../boilerplates/loader.js";
+import { ForgeError } from "../utils/errors.js";
+import { header, requireInteractive } from "../utils/ui.js";
+import { addFeatures } from "./add.js";
+import { doctorCommand } from "./doctor.js";
+import { projectTemplates } from "./templates.js";
+import type { StackId } from "../config/stacks.js";
 
-import {
-  generateReactProject,
-} from "../generators/react.js";
-
-import {
-  generateExpoProject,
-} from "../generators/expo.js";
-
-import {
-  setupTailwind,
-} from "../setup/tailwind.js";
-
-import {
-  getBoilerplate,
-} from "../boilerplates/registry.js";
-
-import {
-  installBoilerplate,
-} from "../boilerplates/installer.js";
-
-import type { PackageManager } from "../project/package-manager.js";
-import { setPackageManager } from "../project/state.js";
-
-function targetAlreadyExists(projectName: string): boolean {
-  const projectPath = path.resolve(process.cwd(), projectName);
-
-  if (!lstatSync(projectPath, { throwIfNoEntry: false })) {
-    return false;
+interface NewOptions { stack?: string; packageManager?: string; features?: string; tailwind?: boolean; yes?: boolean }
+export async function scaffoldProject(name: string, stack: StackId, manager: PackageManager, features: string[], tailwind: boolean, parent = process.cwd(), runner: Runner = runProcess) {
+  const initial = await inspectDestination(name, parent);
+  if (initial.kind === "existing") throw new ForgeError("Project already exists. Use forge add inside it.", "PROJECT_EXISTS");
+  if (!projectTemplates.some(t => t.id === stack)) throw new ForgeError("Unsupported project stack.", "PROJECT_ERROR");
+  const registry = await loadRegistry();
+  for (const item of resolveTemplates(features, registry)) if (!item.manifest.frameworks.includes(stack)) throw new ForgeError(`${item.manifest.id} is incompatible with ${stack}.`, "COMPATIBILITY_ERROR");
+  if (tailwind && stack === "expo-ts") throw new ForgeError("Tailwind setup is supported for React + Vite only.", "COMPATIBILITY_ERROR");
+  await verifyPackageManager(manager, parent, runner);
+  const staging = await fs.mkdtemp(path.join(parent, ".forge-create-"));
+  const generated = path.join(staging, name);
+  try {
+    if (stack === "expo-ts") await generateExpoProject(name, manager, staging, runner);
+    else await generateReactProject(name, stack === "react-vite-ts" ? "react-ts" : "react", manager, staging, runner);
+    await setProjectMetadata(generated, stack, manager);
+    if (tailwind) await setupTailwind(generated, manager, runner);
+    if (features.length) await applyInstallPlan(await createInstallPlan(features, generated), { runner });
+    const destination = await inspectDestination(name, parent);
+    if (destination.kind === "existing" || initial.kind === "new" && destination.kind !== "new") throw new ForgeError("Destination changed while creating the project. Generated files were retained for review.", "PROJECT_EXISTS");
+    if (destination.kind === "empty") await fs.rmdir(destination.root);
+    await fs.rename(generated, destination.root);
+    await fs.rmdir(staging);
+    return destination.root;
+  } catch (cause) {
+    throw new ForgeError(`Project creation failed. Original destination data was preserved. Staging files remain at ${staging}; inspect them before retrying or removing the directory.`, "PROJECT_ERROR", { cause });
   }
-
-  console.error(
-    chalk.red(`A file or directory named "${projectName}" already exists.`)
-  );
-  console.log(
-    chalk.gray("Choose another project name. To add features to an existing project, run forge add inside it.")
-  );
-  process.exitCode = 1;
-
-  return true;
 }
-
-export const newCommand = new Command("new")
-  .description("Create a new project")
-  .action(async () => {
-    console.log();
-    console.log(
-      chalk.bold.cyan(
-        "⚒ Forge Project Creator"
-      )
-    );
-    console.log();
-
-    // Project name
-    const projectName = await input({
-      message: "Project name:",
-
-      validate: (value) => {
-        if (!value.trim()) {
-          return "Project name is required.";
-        }
-
-        if (
-          !/^[a-zA-Z0-9-_]+$/.test(
-            value
-          )
-        ) {
-          return "Use only letters, numbers, hyphens, and underscores.";
-        }
-
-        return true;
-      },
-    });
-
-    if (targetAlreadyExists(projectName)) {
-      return;
-    }
-
-    //Project type
-    const projectType = await select({
-      message: "What are you building?",
-
-      choices: [
-        {
-          name: "Web Application",
-          value: "web",
-        },
-        {
-          name: "Mobile Application",
-          value: "mobile",
-        },
-        {
-          name: "Laravel Application",
-          value: "laravel",
-        },
-      ],
-    });
-
-    let stack = "";
-    let useTailwind = false;
-    let selectedFeatures: string[] = [];
-
-    const packageManager: PackageManager = await select({
-      message: "Select a package manager:",
-      choices: [
-        { name: "npm", value: "npm" },
-        { name: "pnpm", value: "pnpm" },
-        { name: "yarn", value: "yarn" },
-        { name: "bun", value: "bun" },
-      ],
-    });
-
-    // web configuration
-
-    if (projectType === "web") {
-      stack = await select({
-        message: "Choose your stack:",
-
-        choices: [
-          {
-            name:
-              "React + Vite + TypeScript",
-            value: "react-vite-ts",
-          },
-          {
-            name:
-              "React + Vite + JavaScript",
-            value: "react-vite-js",
-          },
-        ],
-      });
-
-      useTailwind = await confirm({
-        message:
-          "Configure Tailwind CSS for this project?",
-        default: true,
-      });
-
-      // feature selection for React + Vite + TypeScript
-      if (stack === "react-vite-ts") {
-        selectedFeatures =
-          await checkbox({
-            message:
-              "Select features to include:",
-
-            choices: [
-              {
-                name: "Supabase",
-                value: "supabase",
-              },
-              {
-                name: "Supabase Auth",
-                value: "supabase-auth",
-              },
-              {
-                name: "TanStack Query",
-                value:
-                  "tanstack-query",
-              },
-              {
-                name: "Zustand",
-                value: "zustand",
-              },
-            ],
-          });
-
-          // Ensure that Supabase is included if Supabase Auth is selected
-        if (
-          selectedFeatures.includes(
-            "supabase-auth"
-          ) &&
-          !selectedFeatures.includes(
-            "supabase"
-          )
-        ) {
-          selectedFeatures.unshift(
-            "supabase"
-          );
-        }
-      }
-    }
-
-    // mobile configuration
-    if (projectType === "mobile") {
-      stack = "expo-ts";
-
-      console.log(
-        chalk.gray(
-          "Using React Native + Expo + TypeScript"
-        )
-      );
-    }
-
-    // laravel configuration
-    if (projectType === "laravel") {
-      stack = "laravel";
-    }
-
-    // show project configuration
-    console.log();
-
-    console.log(
-      chalk.bold(
-        "Project Configuration"
-      )
-    );
-
-    console.log(
-      chalk.gray(
-        "────────────────────────"
-      )
-    );
-
-    console.log(
-      `Name:     ${projectName}`
-    );
-
-    console.log(
-      `Stack:    ${stack}`
-    );
-
-    console.log(
-      `Package Manager: ${packageManager}`
-    );
-
-    if (
-      stack === "react-vite-ts" ||
-      stack === "react-vite-js"
-    ) {
-      console.log(
-        `Tailwind: ${
-          useTailwind
-            ? "Yes"
-            : "No"
-        }`
-      );
-    }
-
-    console.log(
-      `Features: ${
-        selectedFeatures.length > 0
-          ? selectedFeatures.join(
-              ", "
-            )
-          : "None"
-      }`
-    );
-
-    console.log();
-
-    // create project
-    const shouldCreate =
-      await confirm({
-        message:
-          "Create project?",
-        default: true,
-      });
-
-    if (!shouldCreate) {
-      console.log(
-        chalk.yellow(
-          "Creation cancelled."
-        )
-      );
-
-      return;
-    }
-
-    if (targetAlreadyExists(projectName)) {
-      return;
-    }
-
-    console.log();
-
-    try {
-      //step 1: generate base project
-      switch (stack) {
-        case "react-vite-ts":
-          await generateReactProject(
-            projectName,
-            "react-ts",
-            packageManager
-          );
-
-          break;
-
-        case "react-vite-js":
-          await generateReactProject(
-            projectName,
-            "react",
-            packageManager
-          );
-
-          break;
-
-        case "expo-ts":
-          await generateExpoProject(
-            projectName,
-            packageManager
-          );
-
-          break;
-
-        case "laravel":
-          console.log(
-            chalk.yellow(
-              "Laravel generator is not implemented yet."
-            )
-          );
-
-          return;
-
-        default:
-          throw new Error(
-            `Unsupported stack: ${stack}`
-          );
-      }
-
-      // get project path
-      const projectPath =
-        path.resolve(
-          process.cwd(),
-          projectName
-        );
-      await setPackageManager(projectPath, packageManager);
-
-      // step 2: setup Tailwind if selected
-      if (
-        useTailwind &&
-        (
-          stack ===
-            "react-vite-ts" ||
-          stack ===
-            "react-vite-js"
-        )
-      ) {
-        await setupTailwind(
-          projectPath,
-          packageManager
-        );
-      }
-      // step 3: install selected features
-      for (
-        const featureId of
-        selectedFeatures
-      ) {
-        const boilerplate =
-          getBoilerplate(
-            featureId
-          );
-
-        if (!boilerplate) {
-          throw new Error(
-            `Boilerplate not found: ${featureId}`
-          );
-        }
-
-        await installBoilerplate(
-          boilerplate,
-          projectPath
-        );
-      }
-
-      // step 4: complete
-      console.log();
-
-      console.log(
-        chalk.bold.green(
-          "✓ Project created successfully!"
-        )
-      );
-
-      console.log();
-
-      console.log(
-        chalk.gray(
-          "Next steps:"
-        )
-      );
-
-      console.log();
-
-      console.log(
-        `  cd ${projectName}`
-      );
-
-      if (
-        stack ===
-          "react-vite-ts" ||
-        stack ===
-          "react-vite-js"
-      ) {
-        console.log(
-          `  ${packageManager} run dev`
-        );
-      }
-
-      if (
-        stack === "expo-ts"
-      ) {
-        console.log(
-          `  ${packageManager} exec expo start`
-        );
-      }
-
-      console.log();
-    } catch (error) {
-      console.log();
-
-      console.error(
-        chalk.red(
-          "Forge was unable to create the project."
-        )
-      );
-
-      if (
-        error instanceof Error
-      ) {
-        console.error(
-          chalk.gray(
-            error.message
-          )
-        );
-      }
-
-      process.exitCode = 1;
-    }
-  });
+export async function createProject(name: string | undefined, options: NewOptions = {}) {
+  header("Create a project");
+  while (true) {
+    if (!name) { requireInteractive(); name = await input({ message: "Project name:", validate: validateProjectName }); }
+    const destination = await inspectDestination(name);
+    if (destination.kind !== "existing") break;
+    if (!process.stdin.isTTY || options.yes) throw new ForgeError("Project already exists. Run forge add inside it, or choose another name.", "PROJECT_EXISTS");
+    console.log(`Project "${name}" already exists.`);
+    const action = await select({ message: "What would you like to do?", choices: [
+      { name: "Add features to this project", value: "add" }, { name: "Inspect project configuration", value: "inspect" },
+      { name: "Choose another project name", value: "rename" }, { name: "Cancel", value: "cancel" },
+    ] });
+    if (action === "add") { await addFeatures([], {}, destination.root); return; }
+    if (action === "inspect") { await doctorCommand({}, destination.root); return; }
+    if (action === "cancel") { console.log("Creation cancelled."); return; }
+    name = undefined;
+  }
+  let stack = options.stack;
+  if (!stack) {
+    if (options.yes) stack = "react-vite-ts";
+    else { requireInteractive(); stack = await select({ message: "Choose your stack:", choices: projectTemplates.map(t => ({ name: t.name, value: t.id })) }); }
+  }
+  if (!projectTemplates.some(t => t.id === stack)) throw new ForgeError("Unsupported stack. Use forge templates list.", "INPUT_ERROR");
+  let manager = options.packageManager;
+  if (!manager) {
+    if (options.yes) manager = "npm";
+    else { requireInteractive(); manager = await select({ message: "Package manager:", choices: ["npm", "pnpm", "yarn", "bun"].map(value => ({ name: value, value })) }); }
+  }
+  if (!isPackageManager(manager)) throw new ForgeError("Choose npm, pnpm, yarn or bun.", "INPUT_ERROR");
+  let tailwind = options.tailwind;
+  if (tailwind === undefined) tailwind = options.yes || stack === "expo-ts" ? false : await confirm({ message: "Configure Tailwind CSS?", default: true });
+  let features = options.features?.split(",").map(id => id.trim()).filter(Boolean);
+  const registry = await loadRegistry();
+  if (!features) {
+    if (options.yes || stack !== "react-vite-ts") features = [];
+    else features = await checkbox({ message: "Optional features:", choices: [...registry.values()].filter(t => t.manifest.frameworks.includes(stack)).map(t => ({ name: t.manifest.name, value: t.manifest.id })) });
+  }
+  const ordered = resolveTemplates(features, registry);
+  for (const item of ordered) if (!item.manifest.frameworks.includes(stack)) throw new ForgeError(`${item.manifest.id} is incompatible with ${stack}.`, "COMPATIBILITY_ERROR");
+  const destination = await inspectDestination(name);
+  console.log(`\nName: ${name}\nStack: ${stack}\nPackage manager: ${manager}\nTailwind: ${tailwind ? "Yes" : "No"}\nFeatures: ${ordered.map(t => t.manifest.id).join(", ") || "None"}`);
+  if (destination.kind === "empty") console.log("The existing empty directory will receive the generated project.");
+  if (!options.yes) {
+    requireInteractive();
+    if (!(await confirm({ message: "Create this project?", default: false }))) { console.log("Creation cancelled."); return; }
+  }
+  await scaffoldProject(name, stack as StackId, manager, features, tailwind);
+  console.log(`\nProject created successfully.\n\n  cd ${name}\n  ${manager} run ${stack === "expo-ts" ? "start" : "dev"}\n\nRun forge doctor to check feature setup.`);
+}
+export const newCommand = new Command("new").description("Create a supported project without overwriting existing data")
+  .argument("[name]", "Project directory name")
+  .option("--stack <stack>", "react-vite-ts, react-vite-js or expo-ts")
+  .option("--package-manager <manager>", "npm, pnpm, yarn or bun")
+  .option("--features <ids>", "Comma-separated feature IDs")
+  .option("--tailwind", "Configure Tailwind for React + Vite")
+  .option("--no-tailwind", "Skip Tailwind")
+  .option("-y, --yes", "Accept summary; default to React + Vite + TypeScript, npm, no optional features")
+  .action(createProject);

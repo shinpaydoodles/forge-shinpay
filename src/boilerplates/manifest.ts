@@ -1,5 +1,5 @@
 import { valid, validRange } from "semver";
-import { validateRelativePath } from "../utils/files.js";
+import { validateRelativePath, validateManagedDestination } from "../utils/files.js";
 import { ForgeError } from "../utils/errors.js";
 
 export interface BoilerplateFile { source: string; destination: string }
@@ -59,7 +59,7 @@ export function parseManifest(contents: string): BoilerplateManifest {
   else for (const file of files) {
     if (!object(file) || typeof file.source !== "string" || typeof file.destination !== "string") { issues.push("Invalid file mapping."); continue; }
     try {
-      validateRelativePath(file.source); validateRelativePath(file.destination);
+      validateRelativePath(file.source); validateManagedDestination(file.destination);
       if (/(^|\/)(\.git|\.forge[^/]*|node_modules)(\/|$)/i.test(file.destination.replace(/\\/g, "/")) ||
           /(^|\/)(package\.json|.*lock.*|\.npmrc|\.yarnrc.*)$/i.test(file.destination)) throw new Error();
     } catch { issues.push("Unsafe or reserved file path."); }

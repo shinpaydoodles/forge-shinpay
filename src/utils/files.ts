@@ -19,6 +19,14 @@ export function validateRelativePath(value: string): void {
   }
 }
 
+export function validateManagedDestination(value: string): void {
+  validateRelativePath(value);
+  if (/(^|\/)(\.git|\.forge[^/]*|node_modules|\.husky)(\/|$)/i.test(value.replace(/\\/g, "/")) ||
+      /(^|\/)(package\.json|.*lock.*|\.npmrc|\.yarnrc.*)$/i.test(value.replace(/\\/g, "/"))) {
+    throw new ForgeError("Template targets protected project metadata.", "UNSAFE_PATH");
+  }
+}
+
 /** Reject links at every existing component, including the authorized root. */
 export async function containedPath(root: string, relative: string): Promise<string> {
   validateRelativePath(relative);

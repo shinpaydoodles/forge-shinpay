@@ -43,7 +43,7 @@ function normalizeProjectState(
   if (version !== 1) {
     throw invalidState(statePath, 'unsupported schema version; this Forge supports version 1');
   }
-  if (!Array.isArray(installed) || !installed.every((id) => typeof id === "string")) {
+  if (!Array.isArray(installed) || !installed.every((id) => typeof id === "string" && /^[a-z][a-z0-9-]*$/.test(id))) {
     throw invalidState(statePath, '"installed" must be an array of strings');
   }
   if (state.packageManager !== undefined && !isPackageManager(state.packageManager)) {

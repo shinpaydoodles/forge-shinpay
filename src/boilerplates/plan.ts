@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { subset, validRange } from "semver";
-import { containedPath, readJson, statOrNull } from "../utils/files.js";
+import { containedPath, readJson, statOrNull, validateManagedDestination } from "../utils/files.js";
 import { ForgeError } from "../utils/errors.js";
 import { readProjectState } from "../project/state.js";
 import { detectProject } from "../project/detector.js";
@@ -12,16 +12,18 @@ import { loadRegistry, resolveTemplates, type LoadedTemplate } from "./loader.js
 import { packageSpec } from "./manifest.js";
 
 export const hash = (content: Buffer | string) => createHash("sha256").update(content).digest("hex");
-export interface PlannedFile { source: string; relative: string; hash: string; action: "create" | "same" | "customized" | "conflict" }
+export interface PlannedFile { source: string; relative: string; hash: string; existingHash?: string; action: "create" | "same" | "customized" | "conflict" }
 export interface PlannedFeature { id: string; version: string; status: "installed" | "partial" | "untracked" | "new"; files: PlannedFile[]; missingDependencies: string[] }
 export interface InstallPlan {
   root: string; requested: string[]; manager: PackageManager; warnings: string[];
   features: PlannedFeature[]; dependencies: string[]; devDependencies: string[];
+  packageHash: string; stateHash: string | null;
   commands: ReturnType<typeof getDependencyInstallCommand>[];
 }
 export async function templateFiles(template: LoadedTemplate, projectRoot: string): Promise<PlannedFile[]> {
   const files: PlannedFile[] = [];
   async function walk(sourceRelative: string, destinationRelative: string) {
+    validateManagedDestination(destinationRelative);
     const source = await containedPath(template.root, sourceRelative);
     const destination = await containedPath(projectRoot, destinationRelative);
     const stats = await statOrNull(source);
@@ -34,8 +36,9 @@ export async function templateFiles(template: LoadedTemplate, projectRoot: strin
     const existing = await statOrNull(destination);
     if (existing && !existing.isFile()) throw new ForgeError(`Destination is not a regular file: ${destinationRelative}`, "FILE_CONFLICT");
     const sourceHash = hash(await fs.readFile(source));
-    files.push({ source, relative: path.relative(projectRoot, destination).split(path.sep).join("/"), hash: sourceHash,
-      action: !existing ? "create" : hash(await fs.readFile(destination)) === sourceHash ? "same" : "conflict" });
+    const existingHash = existing ? hash(await fs.readFile(destination)) : undefined;
+    files.push({ source, relative: path.relative(projectRoot, destination).split(path.sep).join("/"), hash: sourceHash, existingHash,
+      action: !existing ? "create" : existingHash === sourceHash ? "same" : "conflict" });
   }
   for (const entry of template.manifest.files) await walk(entry.source, entry.destination);
   return files;
@@ -56,6 +59,7 @@ export async function createInstallPlan(ids: string[], root = process.cwd(), exp
   if (!pkg) throw new ForgeError("package.json is missing. Run Forge inside a supported project.", "PROJECT_ERROR");
   const groups = dependencyGroups(pkg);
   const installed = { ...groups.devDependencies, ...groups.dependencies };
+  const statePath = await containedPath(root, ".forge.json");
   const state = await readProjectState(root);
   const project = await detectProject(root);
   const stack = getProjectStackId(project);
@@ -63,7 +67,8 @@ export async function createInstallPlan(ids: string[], root = process.cwd(), exp
   const ordered = resolveTemplates(ids, catalog);
   const selected = new Set([...state.installed, ...ordered.map(t => t.manifest.id)]);
   const manager = await inspectPackageManager(root, explicit);
-  const plan: InstallPlan = { root, requested: ids, manager: manager.manager, warnings: manager.warnings, features: [], dependencies: [], devDependencies: [], commands: [] };
+  const plan: InstallPlan = { root, requested: ids, manager: manager.manager, warnings: manager.warnings, features: [], dependencies: [], devDependencies: [], commands: [],
+    packageHash: hash(await fs.readFile(path.join(root, "package.json"))), stateHash: await statOrNull(statePath) ? hash(await fs.readFile(statePath)) : null };
   const destinations = new Map<string, string>();
   const desired = new Map<string, { spec: string; range: string; dev: boolean }>();
   for (const id of selected) for (const conflict of catalog.get(id)?.manifest.conflicts ?? []) if (selected.has(conflict)) throw new ForgeError(`${id} conflicts with ${conflict}.`, "COMPATIBILITY_ERROR");
@@ -75,7 +80,7 @@ export async function createInstallPlan(ids: string[], root = process.cwd(), exp
       const key = file.relative.toLowerCase();
       if (destinations.has(key) && destinations.get(key) !== file.hash) throw new ForgeError(`Features write different content to ${file.relative}.`, "FILE_CONFLICT");
       destinations.set(key, file.hash);
-      if (file.action === "conflict" && state.features?.[m.id]?.files[file.relative]) file.action = "customized";
+      if (file.action === "conflict" && state.installed.includes(m.id)) file.action = "customized";
     }
     const missing: string[] = [];
     for (const [dev, specs] of [[false, m.dependencies ?? []], [true, m.devDependencies ?? []]] as const) for (const spec of specs) {

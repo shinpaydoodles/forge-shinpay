@@ -1,10 +1,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { constants } from "node:fs";
-import { createInstallPlan, hash, type InstallPlan } from "./plan.js";
+import { createInstallPlan, dependencyGroups, hash, type InstallPlan } from "./plan.js";
+import { packageSpec } from "./manifest.js";
 import type { Boilerplate } from "./registry.js";
 import { readProjectState, writeProjectState } from "../project/state.js";
-import { containedPath, statOrNull } from "../utils/files.js";
+import { containedPath, readJson, statOrNull } from "../utils/files.js";
 import { ForgeError } from "../utils/errors.js";
 import { runProcess, verifyPackageManager, getDependencyInstallCommand, isYarnClassic, type Runner } from "../project/package-manager.js";
 
@@ -19,6 +20,9 @@ export async function applyInstallPlan(plan: InstallPlan, options: ApplyOptions 
   const state = await readProjectState(plan.root);
   const statePath = await containedPath(plan.root, ".forge.json");
   const previousState = await statOrNull(statePath) ? await fs.readFile(statePath) : null;
+  if (plan.stateHash !== (previousState ? hash(previousState) : null) || plan.packageHash !== hash(await fs.readFile(path.join(plan.root, "package.json")))) {
+    throw new ForgeError("Project metadata changed after preflight. Run the command again.", "STALE_PLAN");
+  }
   const lockPath = await containedPath(plan.root, ".forge-install.lock");
   let lock;
   try { lock = await fs.open(lockPath, "wx"); } catch (cause) {
@@ -38,6 +42,10 @@ export async function applyInstallPlan(plan: InstallPlan, options: ApplyOptions 
       const exists = await statOrNull(target);
       if (file.action === "create" && exists) throw new ForgeError("A destination appeared after preflight. Run the command again.", "STALE_PLAN");
       if (file.action !== "create" && !exists) throw new ForgeError("A destination disappeared after preflight. Run the command again.", "STALE_PLAN");
+      if (exists && hash(await fs.readFile(target)) !== file.existingHash) throw new ForgeError("A file changed after preflight. Run the command again.", "STALE_PLAN");
+      let writable = path.dirname(target);
+      while (!(await statOrNull(writable))) writable = path.dirname(writable);
+      await fs.access(writable, constants.W_OK);
     }
     if (plan.commands.length) {
       if (options.verifyManager !== false) await verifyPackageManager(plan.manager, plan.root, runner);
@@ -46,6 +54,12 @@ export async function applyInstallPlan(plan: InstallPlan, options: ApplyOptions 
         const command = getDependencyInstallCommand(plan.manager, specs, dev, classic);
         await runner(command.command, command.args, plan.root);
       }
+    }
+    const pkg = await readJson(path.join(plan.root, "package.json"));
+    const groups = dependencyGroups(pkg ?? {});
+    const dependencies = { ...groups.devDependencies, ...groups.dependencies };
+    if ([...plan.dependencies, ...plan.devDependencies].some(spec => !dependencies[packageSpec(spec).name])) {
+      throw new ForgeError("Package manager did not record all requested dependencies.", "DEPENDENCY_ERROR");
     }
     for (const feature of plan.features) for (const file of feature.files) {
       if (file.action !== "create") continue;
