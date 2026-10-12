@@ -20,7 +20,7 @@ export const boilerplates: Boilerplate[] = [
     description:
       "Supabase client and environment configuration.",
     path: "features/supabase",
-    frameworks: ["react-vite-ts", "react-vite-js"],
+    frameworks: ["react-vite-ts"],
   },
   {
     id: "supabase-auth",
