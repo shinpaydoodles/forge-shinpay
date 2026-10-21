@@ -11,17 +11,15 @@
     "dist",
     "boilerplates",
     "README.md",
-    "CONTRIBUTING.md",
-    "ROADMAP.md",
-    "docs"
+    "CONTRIBUTING.md"
   ],
   "scripts": {
     "build": "tsc",
     "dev": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . && npm run typecheck",
-    "format": "prettier --write src tests scripts docs *.json *.md *.mjs .github/workflows/*.yml boilerplates/**/template.json",
-    "format:check": "prettier --check src tests scripts docs *.json *.md *.mjs .github/workflows/*.yml boilerplates/**/template.json",
+    "format": "prettier --write src tests scripts *.json *.md *.mjs .github/workflows/*.yml boilerplates/**/template.json",
+    "format:check": "prettier --check src tests scripts *.json *.md *.mjs .github/workflows/*.yml boilerplates/**/template.json",
     "test": "npm run build && node --test tests/*.test.js",
     "test:smoke": "npm run build && node scripts/smoke.mjs",
     "check": "npm run lint && npm run format:check && npm test",

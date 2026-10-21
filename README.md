@@ -1,621 +1,200 @@
-# ⚒️ Forge
+# Forge
 
-**Forge** is a stack-aware developer CLI for scaffolding projects and installing reusable development boilerplates.
+Forge scaffolds projects and installs reusable feature files with a reviewed installation plan.
 
-Instead of repeatedly setting up the same project structure, components, libraries, and common patterns, Forge provides a centralized workflow for creating projects and adding reusable features.
+## Requirements and installation
 
-```bash
+Use Node.js 22.13+ within the 22.x line, or Node.js 24+. Install npm, pnpm, Yarn, or Bun before selecting it. Windows PowerShell is tested; Windows CMD and POSIX commands are supported by the implementation, with Linux/macOS coverage configured in CI but not yet executed for this revision.
+
+This repository is a release candidate. The npm package name remains `project-cli`; this work does not publish or claim availability of a public Forge package.
+
+```sh
+npm ci
+npm run build
+npm link
+forge --help
+```
+
+If PowerShell blocks npm.ps1, use `npm.cmd` (and `npx.cmd`) instead. No execution-policy change is needed.
+
+## Supported templates
+
+| Kind    | ID             | Support                                       |
+| ------- | -------------- | --------------------------------------------- |
+| Project | react-vite-ts  | React + Vite + TypeScript                     |
+| Project | react-vite-js  | React + Vite + JavaScript                     |
+| Project | expo-ts        | Existing Expo + TypeScript generator retained |
+| Add-on  | zustand        | React + Vite + TypeScript                     |
+| Add-on  | tanstack-query | React + Vite + TypeScript                     |
+| Add-on  | supabase       | React + Vite + TypeScript                     |
+| Add-on  | supabase-auth  | Requires the Supabase add-on                  |
+| Add-on  | ui-states      | Loading, error and empty components           |
+
+Tailwind is a project-creation option for React + Vite. It is tracked by doctor but is not an add-on catalog entry. Laravel detection remains available; creation is not offered because no Laravel generator exists.
+
+## Create a project
+
+```sh
 forge new
-forge add ui-states
-forge info
+forge new my-app
+forge new my-app --stack react-vite-ts --package-manager npm --tailwind --features zustand,tanstack-query --yes
+forge new mobile-app --stack expo-ts --package-manager pnpm --yes
+forge new simple-app --stack react-vite-js --no-tailwind --yes
 ```
 
-> Forge is currently under active development.
+Names use lowercase letters, numbers, hyphens and underscores, start with a letter or number, and have at most 100 characters. Paths, Windows device names and linked destinations are rejected. Create nested projects by first changing into their parent directory.
 
----
+Interactive creation shows a summary and asks for confirmation. `--yes` defaults to React + Vite + TypeScript, npm, no Tailwind, and no optional features unless specified.
 
-## Why Forge?
+An existing nonempty project offers add, inspect, rename and cancel choices. Noninteractive creation rejects it without changing its data. An existing empty directory is handled separately and populated only after confirmation.
 
-Starting a new project often involves repeating the same work:
+Generation takes place in a sibling `.forge-create-*` staging directory. Forge checks the destination again before moving the completed project into place. On failure it retains staging files and prints their location for review; it does not delete a user's existing project.
 
-* Creating the base application
-* Installing common dependencies
-* Configuring libraries
-* Recreating loading, error, and empty states
-* Setting up authentication
-* Creating API/service layers
-* Configuring state management
-* Rebuilding familiar project structures
+Forge uses official [Vite](https://vite.dev/guide/) and [Expo](https://docs.expo.dev/more/create-expo/) generators. They require network access and execute their own generator code. Dependency lifecycle scripts are disabled during Forge-managed install commands. Packages requiring such scripts may need a separate, explicitly reviewed setup step.
 
-Forge aims to make those steps reusable.
+## Add, verify and repair features
 
-The goal is to separate project setup into two responsibilities:
+Run inside the target project:
 
-```text
-Forge
-├── Deterministic setup
-│   ├── Project generation
-│   ├── Dependency installation
-│   ├── Configuration
-│   └── Boilerplate installation
-│
-└── AI-assisted development
-    ├── Feature adaptation
-    ├── Business logic
-    ├── UI/UX implementation
-    └── Project-specific decisions
-```
-
-Forge handles predictable setup while developers and coding agents focus on application-specific work.
-
----
-
-# Features
-
-## Project Scaffolding
-
-Create a new project through an interactive CLI.
-
-```bash
-forge new
-```
-
-Currently supported project types include:
-
-| Stack                            | Status      |
-| -------------------------------- | ----------- |
-| React + Vite + TypeScript        | ✅ Supported |
-| React + Vite + JavaScript        | ✅ Supported |
-| React Native + Expo + TypeScript | ✅ Supported |
-| Laravel                          | 🚧 Planned  |
-
-Forge uses official project generators whenever possible rather than maintaining complete framework copies.
-
----
-
-## Reusable Boilerplates
-
-Install reusable components and features into an existing project.
-
-```bash
+```sh
 forge add
+forge add zustand
+forge add zustand tanstack-query --yes
+forge add supabase-auth --dry-run
+forge add zustand --verify
+forge add zustand --repair --yes
+forge add supabase --keep-existing --yes
 ```
 
-Or install one directly:
+Interactive selection groups features by category and labels tracked or incompatible entries. Prerequisites are resolved in a stable order; Supabase Auth includes Supabase automatically. Shared dependencies install once.
 
-```bash
-forge add ui-states
+The plan lists feature status, prerequisites, dependencies, file operations, metadata changes, conflicts and manager commands. `--dry-run` neither writes files nor invokes the manager. `--verify` is read-only and exits 1 if feature files or dependencies are incomplete; use doctor for environment and application wiring checks.
+
+A package alone is not a complete feature. Forge checks recorded state, dependencies and generated files. Repeated complete installs skip package commands and file writes. Repair creates missing files and installs missing packages, preserving customized files. It does not rewrite user code or rewire providers.
+
+Conflicting untracked files offer keep or cancel. `--keep-existing` explicitly preserves them; it never means overwrite. File contents you retain may require manual compatibility review. There is no automatic backup-and-replace or diff viewer in this release.
+
+Dependencies declared in either dependencies or devDependencies are recognized. Existing package scopes are preserved. Manifests may separately request new development dependencies. Built-in features require Supabase JS 2.x, Zustand 5.x and TanStack Query 5.x. Installed resolutions remain recorded in the selected manager's lockfile. Semver requirements are checked conservatively: an existing declared range must be a subset of the requested range; unsupported URL/workspace specs with a constrained requirement need manual review.
+
+## Package manager selection
+
+Precedence: explicit command selection, `.forge.json`, package.json `packageManager`, lockfiles, then npm. Recognized lockfiles include npm shrinkwrap, npm, pnpm, Yarn, and both Bun lock formats.
+
+Doctor reports conflicting evidence. Installation stops on conflicting metadata or lockfiles so Forge cannot create a competing lockfile. Align your metadata and intentionally retain the correct lockfile before retrying. Forge never deletes lockfiles to resolve a conflict.
+
+Availability is checked before installation. Process arguments are passed as arrays without shell interpolation. There is no forced peer-dependency bypass. Yarn Classic receives `--ignore-scripts`; modern Yarn uses `YARN_ENABLE_SCRIPTS=false`.
+
+## Discover templates
+
+```sh
+forge templates
+forge templates list
+forge templates list --search auth
+forge templates list --category feature
+forge templates info zustand
+forge templates info react-vite-ts
 ```
 
-Example:
+Details include supported stacks, dependencies, prerequisites, conflicts, installation commands and official documentation links where available. Metadata can also provide HTTPS component and preview links. Forge does not scrape or render component websites in the terminal.
 
-```text
-⚒ Forge Feature Installer
+## Inspect and diagnose
 
-Detected stack: react-vite-ts
-
-? What would you like to add?
-
-❯ UI States — Loading, error, and empty states.
-```
-
-Forge then installs the appropriate files into the project.
-
----
-
-## Project Detection
-
-Forge can inspect the current project and identify its environment.
-
-```bash
+```sh
 forge info
+forge info --json
+forge doctor
+forge doctor --verbose
+forge doctor --json
 ```
 
-Example:
+Doctor is read-only and performs local checks for the Node version, manager availability, lockfile consistency, JSON validity, detected framework, tracked features, dependencies, generated files and interrupted installation markers. It checks Tailwind configuration and Supabase environment-variable names without printing values.
+
+Provider checks look for AuthProvider and QueryProvider JSX in main/App files. This is a static heuristic; alternate entry points require manual verification. Supabase variables may instead be supplied by your build environment. A present value is not proof of a valid credential.
+
+Exit codes: 0 for success or warnings, 1 for failures, and 130 for handled cancellation. JSON output contains no branding or spinners. There is no `doctor --fix`; `--verbose` suggests reviewable repair commands.
+
+After installing Query or Auth, wire the generated provider into your application and configure Supabase locally as needed. Forge does not silently edit your React tree.
+
+## Project state
+
+Existing version-1 files and older files without an explicit version remain supported:
+
+```json
+{
+  "version": 1,
+  "installed": ["zustand"],
+  "stack": "react-vite-ts",
+  "packageManager": "npm"
+}
+```
+
+New installs also store a `features` object containing template version, installation timestamp and SHA-256 hashes for generated or identical files. Unknown top-level fields are preserved. Duplicate feature IDs are normalized. Missing state is read as an empty project without creating a file.
+
+Writes use a temporary file, flush, and rename. Corrupt or unsupported future versions stop changes and require user repair. Never store secrets in Forge state. Legacy tracked files with custom contents are preserved, even when they predate file hashes.
+
+## Failure recovery
+
+Forge acquires `.forge-install.lock` during an add-on installation. This records intended new file paths and hashes, not credentials. Caught failures roll back newly created, unchanged Forge files and leave existing files intact. Files modified by another actor are retained for manual review.
+
+Package-manager operations are not atomic. Dependency files, caches or node_modules may change even when an installation fails. Inspect package.json and your lockfile, then run doctor before retrying.
+
+After a hard interruption, inspect `.forge-install.lock` and its listed files. Confirm no Forge process is running before manually removing a stale marker. Do not blindly remove an active lock. Partial generated files are reviewed as conflicts on retry. Normal Ctrl+C attempts graceful cancellation; forced process termination requires this recovery procedure.
+
+## Manifests and contributions
+
+Built-in templates live under `boilerplates/<category>/<name>/`:
 
 ```text
-⚒ Forge Project Info
-
-Project: my-app
-Framework: react-vite
-Language: typescript
-Styling: css
-Package Manager: npm
+template.json
+README.md
+AGENT.md
+files/
 ```
-
-Project detection currently supports identifying:
-
-* React
-* Vite
-* Expo
-* TypeScript
-* JavaScript
-* Laravel
-* Tailwind CSS
-* NativeWind
-* npm
-* pnpm
-* Yarn
-* Bun
-* Composer
-
----
-
-## Stack-Aware Boilerplates
-
-Boilerplates can declare which project environments they support.
 
 Example:
 
 ```json
 {
-  "id": "ui-states",
-  "name": "UI States",
-  "category": "ui",
-  "frameworks": [
-    "react-vite-ts"
+  "id": "example-feature",
+  "name": "Example Feature",
+  "version": "1.0.0",
+  "description": "Example generated files.",
+  "category": "feature",
+  "frameworks": ["react-vite-ts"],
+  "requires": [],
+  "conflicts": [],
+  "dependencies": ["example-package@^1.0.0"],
+  "devDependencies": [],
+  "documentationUrl": "https://example.com/docs",
+  "files": [
+    { "source": "./files/example.ts", "destination": "./src/lib/example.ts" }
   ]
 }
 ```
 
-Forge compares this metadata against the detected project before installation.
+Both file arrays and the original single file-mapping object are accepted. IDs, strings, versions, dependency specs, URLs, prerequisites and paths are validated. Circular/unknown prerequisites, conflicting features, missing files, traversal, symlinks and protected metadata destinations fail before installation.
 
-```text
-Current Project
-      │
-      ▼
-React + Vite + TypeScript
-      │
-      ▼
-react-vite-ts
-      │
-      ▼
-Boilerplate Compatibility
-      │
-   ┌──┴──┐
-   │     │
-   ▼     ▼
-Compatible   Incompatible
-   │
-   ▼
-Install
-```
+Only registry package names and optional semver ranges are accepted. Script hooks and arbitrary configuration operations are unsupported and rejected. No community code is executed through manifests.
 
-This helps prevent framework-specific boilerplates from being installed into incompatible projects.
+The global `~/.forge/boilerplates` location remains informational; custom directories are **not automatically loaded**. To contribute a template, add it to the built-in registry and use the same parser and tests.
 
----
+## Development and limitations
 
-# Global Forge Workspace
-
-Forge uses a global workspace for reusable resources.
-
-On Windows:
-
-```text
-C:\Users\<username>\.forge\
-```
-
-Example structure:
-
-```text
-.forge/
-└── boilerplates/
-    ├── stacks/
-    ├── features/
-    ├── ui/
-    │   └── states/
-    └── patterns/
-```
-
-This allows Forge to be used across projects stored in different locations.
-
-For example:
-
-```text
-Desktop/
-└── Projects/
-    └── my-app/
-
-Documents/
-└── experiments/
-    └── another-app/
-
-D:/
-└── Clients/
-    └── client-project/
-```
-
-Each project can access the same reusable Forge boilerplate library.
-
----
-
-# Boilerplate Architecture
-
-Forge does not treat every reusable resource as a complete application.
-
-Boilerplates are organized by purpose.
-
-```text
-boilerplates/
-│
-├── stacks/
-│   └── Complete stack configurations
-│
-├── features/
-│   └── Functional capabilities
-│
-├── ui/
-│   └── Reusable UI components
-│
-└── patterns/
-    └── Reference implementations
-```
-
-### Stacks
-
-Complete or foundational project configurations.
-
-Examples:
-
-```text
-React + Vite
-Expo
-Laravel
-```
-
-### Features
-
-Reusable application functionality.
-
-Planned examples:
-
-```text
-Supabase Auth
-TanStack Query
-Zustand
-API services
-```
-
-### UI
-
-Reusable interface components.
-
-Current example:
-
-```text
-ui/
-└── states/
-    ├── LoadingState.tsx
-    ├── ErrorState.tsx
-    └── EmptyState.tsx
-```
-
-### Patterns
-
-Reference implementations intended primarily for developers and coding agents.
-
-Examples:
-
-```text
-API service patterns
-Form patterns
-Error handling patterns
-Data fetching patterns
-```
-
----
-
-# Boilerplate Manifest
-
-Each installable boilerplate can contain a `template.json`.
-
-Example:
-
-```json
-{
-  "id": "ui-states",
-  "name": "UI States",
-  "description": "Reusable loading, error, empty and retry states.",
-  "category": "ui",
-
-  "frameworks": [
-    "react-vite-ts"
-  ],
-
-  "dependencies": [],
-
-  "files": {
-    "source": "./files",
-    "destination": "./src/components/states"
-  }
-}
-```
-
-The manifest allows Forge to understand:
-
-* Boilerplate identity
-* Supported frameworks
-* Required dependencies
-* Source files
-* Installation destination
-
-Future versions will extend the manifest system for more complex installations.
-
----
-
-# AI Agent Integration
-
-One of Forge's long-term goals is to make reusable development patterns understandable by AI coding agents.
-
-Boilerplates can include:
-
-```text
-AGENT.md
-```
-
-Example:
-
-```text
-ui/states/
-├── template.json
-├── README.md
-├── AGENT.md
-└── files/
-```
-
-`AGENT.md` can describe how coding agents should use or adapt the boilerplate.
-
-For example:
-
-```text
-Use these components for asynchronous UI states.
-
-Expected states:
-
-- loading
-- error
-- empty
-- success/content
-
-Adapt styling to the application's design system.
-
-Connect retry handlers to the appropriate data refetch function.
-```
-
-The goal is for Forge to provide reusable implementation knowledge in addition to reusable code.
-
----
-
-# CLI Commands
-
-### Create a project
-
-```bash
-forge new
-```
-
-Interactive project creation.
-
----
-
-### Add a boilerplate
-
-```bash
-forge add
-```
-
-Shows boilerplates compatible with the current project.
-
-A specific boilerplate can also be installed directly:
-
-```bash
-forge add ui-states
-```
-
----
-
-### Inspect the current project
-
-```bash
-forge info
-```
-
-Displays detected framework, language, styling system, package manager, and Forge configuration.
-
----
-
-### CLI Help
-
-```bash
-forge --help
-```
-
----
-
-### Version
-
-```bash
-forge --version
-```
-
----
-
-# Development
-
-Forge is written in TypeScript and runs on Node.js.
-
-## Requirements
-
-* Node.js
-* npm
-* Git
-
-Additional tools may be required depending on the generated stack.
-
-For example, future Laravel support will require PHP and Composer.
-
----
-
-## Clone
-
-```bash
-git clone <repository-url>
-cd forge
-```
-
-Install dependencies:
-
-```bash
-npm install
-```
-
-Build:
-
-```bash
+```sh
+npm run typecheck
+npm run lint
+npm run format:check
+npm test
 npm run build
+npm run pack:check
+npm run test:smoke
+npm run test:managers
 ```
 
----
+The regular test suite is offline and uses temporary projects with mocked package execution. The optional smoke test uses real npm/network installs, builds the generated app, checks duplicates, and retains its temporary project for inspection.
 
-## Local CLI Development
+ESLint checks JavaScript tests/tooling; TypeScript uses strict compiler checks. The current TypeScript ESLint release does not declare compatibility with this repository's TypeScript 7.0.2. No peer-dependency override is used.
 
-Forge can be registered locally as a global command using:
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for architecture and development guidance. Real npm, pnpm 9.11.0, Yarn Classic 1.22.22 and Bun 1.4.2 add/repair checks passed on Windows. Interactive PowerShell creation, existing-project cancellation, duplicate verification and Ctrl+C also passed. Modern Yarn, real Expo generation and POSIX CI remain unverified.
 
-```bash
-npm link
-```
-
-You can then run:
-
-```bash
-forge --help
-```
-
-from your terminal.
-
-After changing Forge's TypeScript source:
-
-```bash
-npm run build
-```
-
-Then test the CLI normally:
-
-```bash
-forge info
-```
-
----
-
-# Current Project Structure
-
-```text
-forge/
-│
-├── bin/
-│   └── forge.js
-│
-├── src/
-│   ├── boilerplates/
-│   │   ├── compatibility.ts
-│   │   ├── installer.ts
-│   │   └── registry.ts
-│   │
-│   ├── commands/
-│   │   ├── add.ts
-│   │   ├── info.ts
-│   │   └── new.ts
-│   │
-│   ├── config/
-│   │   ├── forge.ts
-│   │   └── stacks.ts
-│   │
-│   ├── generators/
-│   │   ├── expo.ts
-│   │   └── react.ts
-│   │
-│   ├── project/
-│   │   └── detector.ts
-│   │
-│   └── index.ts
-│
-├── package.json
-├── package-lock.json
-└── tsconfig.json
-```
-
----
-
-# Roadmap
-
-Forge is still experimental and will continue evolving.
-
-Planned features include:
-
-* [x] Interactive project creation
-* [x] React + Vite project generation
-* [x] Expo project generation
-* [x] Reusable boilerplate installer
-* [x] Project environment detection
-* [x] Stack compatibility checks
-* [x] Global Forge boilerplate directory
-* [ ] Tailwind CSS setup
-* [ ] NativeWind setup
-* [ ] Laravel project generator
-* [ ] Supabase integration
-* [ ] Supabase authentication boilerplate
-* [ ] TanStack Query integration
-* [ ] Zustand integration
-* [ ] Dependency-aware boilerplate installation
-* [ ] Environment variable handling
-* [ ] Configurable Forge home directory
-* [ ] Boilerplate validation
-* [ ] `forge doctor`
-* [ ] `forge templates`
-* [ ] AI agent project instructions
-* [ ] Project-level `AGENTS.md`
-* [ ] Boilerplate dependency/conflict detection
-* [ ] Improved installation rollback and safety
-
----
-
-# Vision
-
-Forge aims to become a personal development toolkit that sits between project generators, reusable boilerplates, and AI coding agents.
-
-Instead of telling an AI agent:
-
-```text
-Build authentication.
-Create loading states.
-Set up TanStack Query.
-Configure Supabase.
-Create the API service layer.
-```
-
-the workflow becomes closer to:
-
-```bash
-forge new
-forge add supabase-auth
-forge add tanstack-query
-forge add ui-states
-```
-
-The resulting project already contains known structures, dependencies, conventions, and reference implementations.
-
-AI agents can then focus on adapting those foundations to the actual application rather than recreating them from scratch.
-
----
-
-## Status
-
-🚧 **Forge is currently under active development.**
-
-The CLI and boilerplate architecture are functional, but APIs, manifests, commands, and project structures may change as development continues.
-
----
-
-## License
-
-A license has not yet been selected.
+The package metadata declares ISC, but the repository does not yet contain an owner-approved LICENSE file. Resolve licensing and the public package name before publication.
