@@ -1,6 +1,6 @@
 # Contributing
 
-Preserve existing functionality and user files. Keep changes narrow, run relevant tests, and use conventional commits. Never force install dependencies to bypass peer conflicts.
+Preserve existing functionality and user files. Keep changes narrow, build and manually verify affected workflows, and use conventional commits. Never force install dependencies to bypass peer conflicts.
 
 ## Local workflow
 
@@ -8,11 +8,12 @@ Use Node 22.13+ in the 22.x line or Node 24+, then run:
 
 ```sh
 npm ci
-npm run check
-npm run pack:check
+npm run build
+node bin/forge.js --help
+node bin/forge.js templates list
 ```
 
-Use `npm.cmd` in PowerShell if script execution is blocked. `npm run dev -- --help` runs TypeScript directly. `npm run format` applies formatting. The optional `npm run test:smoke` installs packages from the network in a fresh temporary directory.
+Use `npm.cmd` in PowerShell if script execution is blocked. `npm run dev -- --help` runs TypeScript directly. `build` compiles with strict TypeScript checks; the `prepack` lifecycle hook invokes it before npm packaging. Built-in templates are packaged directly from `boilerplates/` through package.json's `files` list, so no copy script is needed.
 
 ## Architecture
 
@@ -29,20 +30,20 @@ Use `npm.cmd` in PowerShell if script execution is blocked. `npm run dev -- --he
 - `generators/`: official generator invocation in staging.
 - `setup/tailwind.ts`: fresh-project Tailwind setup, preserving CSS and restoring configuration on failure.
 
-The planner accepts a registry and the installer accepts a process runner for offline tests. Avoid executing network installations in unit tests. Tests should assert external behavior and preserved data, not implementation details.
+The planner accepts a registry and the installer accepts a process runner. These interfaces remain unchanged by the temporary removal of automated testing infrastructure. Preserve the planning, validation and recovery behavior when adding features.
 
 ## Adding or changing a template
 
 Keep it within the current supported stack unless framework expansion is explicitly part of the task. Update template.json, template files, documentation and registry metadata together. Verify directory mappings cannot copy protected metadata or follow symlinks. Use source-relative imports that compile under generated TypeScript defaults.
 
-Only manifest fields with implemented behavior belong in the schema. No lifecycle scripts or arbitrary commands. Test prerequisites, conflicting features, repeated installations, customized files and failure recovery.
+Only manifest fields with implemented behavior belong in the schema. No lifecycle scripts or arbitrary commands. Manually verify prerequisites, conflicting features, repeated installations, customized files and failure recovery in disposable projects.
 
-Do not put tokens, private credentials, personal data or production environment files in fixtures or state. Generated Supabase clients must use public browser credentials only.
+Do not put tokens, private credentials, personal data or production environment files in example projects or state. Generated Supabase clients must use public browser credentials only.
 
 ## QA scope
 
-`npm run lint` combines JavaScript ESLint and strict TypeScript checking. TypeScript ESLint adoption is blocked on compatibility with TypeScript 7; do not downgrade or force incompatible tooling without an explicit migration decision.
+The dedicated automated suite, smoke scripts, lint/format tooling and verification CI are temporarily removed. Testing and CI will be rebuilt later. There is no automated regression gate, and a successful build does not prove end-to-end behavior or production readiness.
 
-CI is configured for Windows, Linux and macOS on Node 22 and 24. A configured matrix is not evidence of a completed remote run. Report the actual platform and package managers exercised.
+For each change, compile with `npm run build`, launch the CLI, inspect command help and the template catalog, and manually exercise affected workflows in a disposable project. Check preservation of existing files and recovery when relevant. Report the actual platform and package managers exercised; prior Windows results do not establish Linux/macOS coverage.
 
 Before publishing, inspect `npm pack --dry-run`, install the tarball in a temporary consumer, verify built-in templates are included, and resolve license/package-name ownership. Publishing and pushing require explicit authorization.

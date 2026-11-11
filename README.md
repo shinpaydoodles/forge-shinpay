@@ -4,7 +4,7 @@ Forge scaffolds projects and installs reusable feature files with a reviewed ins
 
 ## Requirements and installation
 
-Use Node.js 22.13+ within the 22.x line, or Node.js 24+. Install npm, pnpm, Yarn, or Bun before selecting it. Windows PowerShell is tested; Windows CMD and POSIX commands are supported by the implementation, with Linux/macOS coverage configured in CI but not yet executed for this revision.
+Use Node.js 22.13+ within the 22.x line, or Node.js 24+. Install npm, pnpm, Yarn, or Bun before selecting it. Prior checks exercised Windows PowerShell; Windows CMD and POSIX commands are supported by the implementation, but Linux/macOS execution remains unverified.
 
 This repository is a release candidate. The npm package name remains `project-cli`; this work does not publish or claim availability of a public Forge package.
 
@@ -176,25 +176,21 @@ Both file arrays and the original single file-mapping object are accepted. IDs, 
 
 Only registry package names and optional semver ranges are accepted. Script hooks and arbitrary configuration operations are unsupported and rejected. No community code is executed through manifests.
 
-The global `~/.forge/boilerplates` location remains informational; custom directories are **not automatically loaded**. To contribute a template, add it to the built-in registry and use the same parser and tests.
+The global `~/.forge/boilerplates` location remains informational; custom directories are **not automatically loaded**. To contribute a template, add it to the built-in registry, use the same parser, and manually verify its installation in a disposable project.
 
 ## Development and limitations
 
 ```sh
-npm run typecheck
-npm run lint
-npm run format:check
-npm test
 npm run build
-npm run pack:check
-npm run test:smoke
-npm run test:managers
+npm run dev -- --help
+node bin/forge.js --help
+node bin/forge.js templates list
 ```
 
-The regular test suite is offline and uses temporary projects with mocked package execution. The optional smoke test uses real npm/network installs, builds the generated app, checks duplicates, and retains its temporary project for inspection.
+The dedicated automated test suite, smoke scripts, lint/format tooling and verification CI have been temporarily removed to reduce development maintenance. Testing and CI will be rebuilt later. There is currently no automated regression gate; compile the CLI and manually exercise affected workflows in disposable projects before merging changes.
 
-ESLint checks JavaScript tests/tooling; TypeScript uses strict compiler checks. The current TypeScript ESLint release does not declare compatibility with this repository's TypeScript 7.0.2. No peer-dependency override is used.
+`build` runs the strict TypeScript compiler and emits the CLI into `dist/`; `dev` runs the source through tsx. The `prepack` lifecycle hook builds before npm packaging. Built-in templates remain in the package-root `boilerplates/` directory and are included through package.json's `files` list; no template-copy step is required.
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) for architecture and development guidance. Real npm, pnpm 9.11.0, Yarn Classic 1.22.22 and Bun 1.4.2 add/repair checks passed on Windows. Interactive PowerShell creation, existing-project cancellation, duplicate verification and Ctrl+C also passed. Modern Yarn, real Expo generation and POSIX CI remain unverified.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for architecture and development guidance. Historical checks before this simplification passed real npm, pnpm 9.11.0, Yarn Classic 1.22.22 and Bun 1.4.2 add/repair workflows on Windows. Interactive PowerShell creation, existing-project cancellation, duplicate verification and Ctrl+C also passed at that time. These results do not establish current regression coverage or production readiness. Modern Yarn, real Expo generation and Linux/macOS execution remain unverified.
 
 The package metadata declares ISC, but the repository does not yet contain an owner-approved LICENSE file. Resolve licensing and the public package name before publication.
