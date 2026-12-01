@@ -9,32 +9,22 @@ export interface ForgeConfig {
 }
 
 export function getForgeConfig(): ForgeConfig {
-  const forgeHome = path.join(
-    os.homedir(),
-    ".forge"
+  const forgeHome = path.join(os.homedir(), ".forge");
+
+  const currentFile = fileURLToPath(import.meta.url);
+
+  const currentDirectory = path.dirname(currentFile);
+
+  const builtinBoilerplatesRoot = path.resolve(
+    currentDirectory,
+    "../../boilerplates",
   );
-
-  const currentFile = fileURLToPath(
-    import.meta.url
-  );
-
-  const currentDirectory =
-    path.dirname(currentFile);
-
-  const builtinBoilerplatesRoot =
-    path.resolve(
-      currentDirectory,
-      "../../boilerplates"
-    );
 
   return {
     forgeHome,
 
     builtinBoilerplatesRoot,
 
-    customBoilerplatesRoot: path.join(
-      forgeHome,
-      "boilerplates"
-    ),
+    customBoilerplatesRoot: path.join(forgeHome, "boilerplates"),
   };
 }

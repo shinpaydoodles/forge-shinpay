@@ -1,93 +1,154 @@
-import fs from "node:fs/promises";
 import path from "node:path";
+import { execa } from "execa";
+import { readJson, statOrNull } from "../utils/files.js";
+import { ForgeError } from "../utils/errors.js";
+import {
+  cancellationSignal,
+  checkCancellation,
+} from "../utils/cancellation.js";
 
-export type PackageManager =
-  | "npm"
-  | "pnpm"
-  | "yarn"
-  | "bun";
-
+export type PackageManager = "npm" | "pnpm" | "yarn" | "bun";
 export function isPackageManager(value: unknown): value is PackageManager {
-  return value === "npm" || value === "pnpm" || value === "yarn" || value === "bun";
+  return (
+    value === "npm" || value === "pnpm" || value === "yarn" || value === "bun"
+  );
 }
-
-export function getDependencyInstallCommand(
-  packageManager: PackageManager,
-  dependencies: string[]
-): { command: PackageManager; args: string[] } {
-  return {
-    command: packageManager,
-    args: [packageManager === "npm" ? "install" : "add", ...dependencies],
-  };
+export interface ProcessCommand {
+  command: string;
+  args: string[];
 }
-
-export function getProjectInstallCommand(
-  packageManager: PackageManager
-): { command: PackageManager; args: string[] } {
-  return { command: packageManager, args: ["install"] };
-}
-
-async function pathExists(
-  targetPath: string
+export type Runner = (
+  command: string,
+  args: string[],
+  cwd: string,
+) => Promise<void>;
+export const runProcess: Runner = async (command, args, cwd) => {
+  try {
+    checkCancellation();
+    await execa(command, args, {
+      cwd,
+      stdio: "pipe",
+      shell: false,
+      env: { YARN_ENABLE_SCRIPTS: "false" },
+      cancelSignal: cancellationSignal,
+    });
+  } catch (cause) {
+    const code = (cause as { exitCode?: number }).exitCode;
+    throw new ForgeError(
+      `${command} failed${code ? ` (exit ${code})` : ""}. Check network access, package compatibility and manager availability. Dependency files may have changed; inspect package.json and the lockfile before retrying.`,
+      "DEPENDENCY_ERROR",
+      { cause },
+    );
+  }
+};
+export async function verifyPackageManager(
+  manager: PackageManager,
+  cwd: string,
+  runner: Runner = runProcess,
 ) {
   try {
-    await fs.access(targetPath);
-    return true;
-  } catch {
-    return false;
+    await runner(manager, ["--version"], cwd);
+  } catch (cause) {
+    throw new ForgeError(
+      `${manager} is unavailable. Install or enable ${manager}, then retry.`,
+      "DEPENDENCY_ERROR",
+      { cause },
+    );
   }
 }
-
-export async function detectPackageManager(
-  projectRoot: string
-): Promise<PackageManager> {
-  try {
-    const contents = await fs.readFile(path.join(projectRoot, ".forge.json"), "utf8");
-    const state: unknown = JSON.parse(contents);
-    if (state && typeof state === "object" && "packageManager" in state &&
-        isPackageManager(state.packageManager)) {
-      return state.packageManager;
-    }
-  } catch {
-    // Existing projects may not have Forge state yet.
-  }
-
-  const lockfiles: Array<{
-    file: string;
-    manager: PackageManager;
-  }> = [
-    {
-      file: "pnpm-lock.yaml",
-      manager: "pnpm",
-    },
-    {
-      file: "yarn.lock",
-      manager: "yarn",
-    },
-    {
-      file: "bun.lock",
-      manager: "bun",
-    },
-    {
-      file: "bun.lockb",
-      manager: "bun",
-    },
-    {
-      file: "package-lock.json",
-      manager: "npm",
-    },
-  ];
-
-  for (const lockfile of lockfiles) {
-    const lockfilePath = path.join(
-      projectRoot,
-      lockfile.file
+// Modern Yarn uses the environment flag; Yarn Classic also needs --ignore-scripts.
+export function getDependencyInstallCommand(
+  manager: PackageManager,
+  dependencies: string[],
+  dev = false,
+  yarnClassic = false,
+): ProcessCommand {
+  return {
+    command: manager,
+    args: [
+      manager === "npm" ? "install" : "add",
+      ...(dev
+        ? [manager === "npm" || manager === "pnpm" ? "--save-dev" : "--dev"]
+        : []),
+      ...(manager !== "yarn" || yarnClassic ? ["--ignore-scripts"] : []),
+      ...dependencies,
+    ],
+  };
+}
+export function getProjectInstallCommand(
+  manager: PackageManager,
+  yarnClassic = false,
+): ProcessCommand {
+  return {
+    command: manager,
+    args: [
+      "install",
+      ...(manager !== "yarn" || yarnClassic ? ["--ignore-scripts"] : []),
+    ],
+  };
+}
+export async function isYarnClassic(root: string): Promise<boolean> {
+  const result = await execa("yarn", ["--version"], {
+    cwd: root,
+    shell: false,
+  });
+  return result.stdout.trim().startsWith("1.");
+}
+export const lockfiles: Record<string, PackageManager> = {
+  "package-lock.json": "npm",
+  "npm-shrinkwrap.json": "npm",
+  "pnpm-lock.yaml": "pnpm",
+  "yarn.lock": "yarn",
+  "bun.lock": "bun",
+  "bun.lockb": "bun",
+};
+export async function inspectPackageManager(
+  root: string,
+  explicit?: PackageManager,
+) {
+  const state = await readJson(path.join(root, ".forge.json"));
+  const pkg = await readJson(path.join(root, "package.json"));
+  const recorded = state?.packageManager;
+  if (recorded !== undefined && !isPackageManager(recorded))
+    throw new ForgeError(
+      "Invalid packageManager in .forge.json.",
+      "CONFIGURATION_ERROR",
     );
-
-    if (await pathExists(lockfilePath)) {
-      return lockfile.manager;
-    }
-  }
-
-  return "npm";
+  const declared =
+    typeof pkg?.packageManager === "string"
+      ? pkg.packageManager.split("@")[0]
+      : undefined;
+  const found: PackageManager[] = [];
+  for (const [file, manager] of Object.entries(lockfiles))
+    if (await statOrNull(path.join(root, file))) found.push(manager);
+  const distinct = [...new Set(found)];
+  const manager =
+    explicit ??
+    recorded ??
+    (isPackageManager(declared) ? declared : undefined) ??
+    distinct[0] ??
+    "npm";
+  const warnings: string[] = [];
+  if (distinct.length > 1)
+    warnings.push(
+      `Conflicting lockfiles: ${distinct.join(", ")}. Keep the lockfile for your chosen manager.`,
+    );
+  if (distinct.some((item) => item !== manager))
+    warnings.push(
+      `Selected ${manager} conflicts with an existing lockfile. Resolve this before installation.`,
+    );
+  if (declared && declared !== manager)
+    warnings.push(
+      `package.json declares ${declared}, but selection is ${manager}. Align project metadata.`,
+    );
+  if (recorded && explicit && recorded !== explicit)
+    warnings.push(
+      `Forge records ${recorded}; explicit selection is ${explicit}. Align project metadata.`,
+    );
+  return { manager, warnings };
+}
+export async function detectPackageManager(
+  root: string,
+): Promise<PackageManager> {
+  return (await inspectPackageManager(root)).manager;
 }

@@ -17,32 +17,28 @@ export const boilerplates: Boilerplate[] = [
   {
     id: "supabase",
     name: "Supabase",
-    description:
-      "Supabase client and environment configuration.",
+    description: "Supabase client and environment configuration.",
     path: "features/supabase",
-    frameworks: ["react-vite-ts", "react-vite-js"],
+    frameworks: ["react-vite-ts"],
   },
   {
     id: "supabase-auth",
     name: "Supabase Auth",
-    description:
-      "Authentication service, provider, and hooks.",
+    description: "Authentication service, provider, and hooks.",
     path: "features/supabase-auth",
     frameworks: ["react-vite-ts"],
   },
   {
     id: "zustand",
     name: "Zustand",
-    description:
-      "Lightweight client-side state management.",
+    description: "Lightweight client-side state management.",
     path: "features/zustand",
     frameworks: ["react-vite-ts"],
   },
   {
     id: "tanstack-query",
     name: "TanStack Query",
-    description:
-      "Data fetching, caching, and synchronization.",
+    description: "Data fetching, caching, and synchronization.",
     path: "features/tanstack-query",
     frameworks: ["react-vite-ts"],
   },
