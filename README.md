@@ -68,7 +68,7 @@ forge add supabase --keep-existing --yes
 
 Interactive selection groups features by category and labels tracked or incompatible entries. Prerequisites are resolved in a stable order; Supabase Auth includes Supabase automatically. Shared dependencies install once.
 
-The plan lists feature status, prerequisites, dependencies, file operations, metadata changes, conflicts and manager commands. `--dry-run` neither writes files nor invokes the manager. `--verify` is read-only and exits 1 if feature files or dependencies are incomplete; use doctor for environment and application wiring checks.
+The plan lists feature status, prerequisites, dependencies, file operations, metadata changes, conflicts and manager commands. `--dry-run` neither writes files nor invokes the manager. `--verify` is read-only. It exits 0 when the requested features are complete and package-manager settings agree. It exits 1 for incomplete features or conflicting package-manager settings, including competing lockfiles. Use `forge doctor` to check environment variables and application wiring.
 
 A package alone is not a complete feature. Forge checks recorded state, dependencies and generated files. Repeated complete installs skip package commands and file writes. Repair creates missing files and installs missing packages, preserving customized files. It does not rewrite user code or rewire providers.
 
