@@ -3,16 +3,14 @@
   "name": "Zustand",
   "description": "Lightweight client-side state management setup.",
   "category": "feature",
-  "frameworks": [
-    "react-vite-ts"
-  ],
-  "dependencies": [
-    "zustand"
-  ],
+  "frameworks": ["react-vite-ts"],
+  "dependencies": ["zustand@^5.0.0"],
   "files": [
     {
       "source": "./files/store",
       "destination": "./src/store"
     }
-  ]
+  ],
+  "version": "1.0.0",
+  "documentationUrl": "https://zustand.docs.pmnd.rs/learn/getting-started/introduction"
 }

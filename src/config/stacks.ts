@@ -1,8 +1,13 @@
-export type StackId =
-  | "react-vite-ts"
-  | "react-vite-js"
-  | "expo-ts"
-  | "laravel";
+export type StackId = "react-vite-ts" | "react-vite-js" | "expo-ts" | "laravel";
+
+export function isStackId(value: unknown): value is StackId {
+  return (
+    value === "react-vite-ts" ||
+    value === "react-vite-js" ||
+    value === "expo-ts" ||
+    value === "laravel"
+  );
+}
 
 export interface Stack {
   id: StackId;

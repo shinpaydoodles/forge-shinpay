@@ -4,9 +4,7 @@
   "description": "Reusable loading, error, empty and retry states.",
   "category": "ui",
 
-  "frameworks": [
-    "react-vite-ts"
-  ],
+  "frameworks": ["react-vite-ts"],
 
   "dependencies": [],
 

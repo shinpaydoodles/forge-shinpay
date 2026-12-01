@@ -1,38 +1,21 @@
-import type {
-  ProjectInfo,
-} from "../project/detector.js";
+import type { ProjectInfo } from "../project/detector.js";
 
-import type {
-  Boilerplate,
-} from "./registry.js";
+import type { Boilerplate } from "./registry.js";
 
-export function getProjectStackId(
-  project: ProjectInfo
-): string {
-  if (
-    project.framework === "react-vite" &&
-    project.language === "typescript"
-  ) {
+export function getProjectStackId(project: ProjectInfo): string {
+  if (project.framework === "react-vite" && project.language === "typescript") {
     return "react-vite-ts";
   }
 
-  if (
-    project.framework === "react-vite" &&
-    project.language === "javascript"
-  ) {
+  if (project.framework === "react-vite" && project.language === "javascript") {
     return "react-vite-js";
   }
 
-  if (
-    project.framework === "expo" &&
-    project.language === "typescript"
-  ) {
+  if (project.framework === "expo" && project.language === "typescript") {
     return "expo-ts";
   }
 
-  if (
-    project.framework === "laravel"
-  ) {
+  if (project.framework === "laravel") {
     return "laravel";
   }
 
@@ -41,12 +24,9 @@ export function getProjectStackId(
 
 export function isBoilerplateCompatible(
   boilerplate: Boilerplate,
-  project: ProjectInfo
+  project: ProjectInfo,
 ): boolean {
-  const stack =
-    getProjectStackId(project);
+  const stack = getProjectStackId(project);
 
-  return boilerplate.frameworks.includes(
-    stack
-  );
+  return boilerplate.frameworks.includes(stack);
 }

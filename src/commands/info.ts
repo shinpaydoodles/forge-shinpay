@@ -1,87 +1,41 @@
 import { Command } from "commander";
-import chalk from "chalk";
 import path from "node:path";
-
-import {
-  detectProject,
-} from "../project/detector.js";
-
-import {
-  getForgeConfig,
-} from "../config/forge.js";
+import { detectProject } from "../project/detector.js";
+import { getForgeConfig } from "../config/forge.js";
+import { readProjectState } from "../project/state.js";
+import { inspectPackageManager } from "../project/package-manager.js";
+import { header } from "../utils/ui.js";
 
 export const infoCommand = new Command("info")
-  .description(
-    "Show information about the current project"
-  )
-  .action(async () => {
-    console.log();
-
+  .description("Show detected project and Forge configuration")
+  .option("--json", "Machine-readable project information")
+  .action(async (options: { json?: boolean }) => {
+    const project = await detectProject();
+    const config = getForgeConfig();
+    const state = await readProjectState(project.root);
+    const manager = await inspectPackageManager(project.root);
+    if (options.json) {
+      console.log(
+        JSON.stringify(
+          {
+            project,
+            state: {
+              version: state.version,
+              stack: state.stack,
+              installed: state.installed,
+            },
+            config,
+            warnings: manager.warnings,
+          },
+          null,
+          2,
+        ),
+      );
+      return;
+    }
+    header("Project information");
     console.log(
-      chalk.bold.cyan("⚒ Forge Project Info")
+      `Project: ${path.basename(project.root)}\nFramework: ${project.framework}\nLanguage: ${project.language}\nStyling: ${project.styling}\nPackage manager: ${project.packageManager}\nTracked features: ${state.installed.join(", ") || "None"}\n\nBuilt-in templates: ${config.builtinBoilerplatesRoot}\nCustom template location (not auto-loaded): ${config.customBoilerplatesRoot}`,
     );
-
-    console.log();
-
-    const project =
-      await detectProject();
-
-    const config =
-      getForgeConfig();
-
-    console.log(
-      `${chalk.gray("Project:")} ${path.basename(
-        project.root
-      )}`
-    );
-
-    console.log(
-      `${chalk.gray("Framework:")} ${project.framework}`
-    );
-
-    console.log(
-      `${chalk.gray("Language:")} ${project.language}`
-    );
-
-    console.log(
-      `${chalk.gray("Styling:")} ${project.styling}`
-    );
-
-    console.log(
-      `${chalk.gray(
-        "Package Manager:"
-      )} ${project.packageManager}`
-    );
-
-    console.log();
-
-    console.log(
-      chalk.bold("Forge Configuration")
-    );
-
-    console.log(
-      chalk.gray(
-        "────────────────────────"
-      )
-    );
-
-    console.log(
-      `${chalk.gray(
-        "Forge Home:"
-      )} ${config.forgeHome}`
-    );
-
-    console.log(
-      `${chalk.gray("Built-in Boilerplates:")} ${
-        config.builtinBoilerplatesRoot
-      }`
-    );
-
-    console.log(
-      `${chalk.gray("Custom Boilerplates:")} ${
-        config.customBoilerplatesRoot
-      }`
-    );
-
-    console.log();
+    for (const warning of manager.warnings) console.log(`[WARN] ${warning}`);
   });

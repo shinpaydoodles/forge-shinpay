@@ -1,24 +1,18 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { detectPackageManager, type PackageManager } from "./package-manager.js";
+import {
+  detectPackageManager,
+  type PackageManager,
+} from "./package-manager.js";
+import { readProjectState } from "./state.js";
+import type { StackId } from "../config/stacks.js";
+import { readJson } from "../utils/files.js";
 
-export type Framework =
-  | "react-vite"
-  | "expo"
-  | "laravel"
-  | "unknown";
+export type Framework = "react-vite" | "expo" | "laravel" | "unknown";
 
-export type Language =
-  | "typescript"
-  | "javascript"
-  | "php"
-  | "unknown";
+export type Language = "typescript" | "javascript" | "php" | "unknown";
 
-export type Styling =
-  | "tailwind"
-  | "nativewind"
-  | "css"
-  | "unknown";
+export type Styling = "tailwind" | "nativewind" | "css" | "unknown";
 
 export interface ProjectInfo {
   root: string;
@@ -26,6 +20,22 @@ export interface ProjectInfo {
   language: Language;
   styling: Styling;
   packageManager: PackageManager | "composer";
+}
+
+function projectTypeForStack(stack: StackId): {
+  framework: Framework;
+  language: Language;
+} {
+  switch (stack) {
+    case "react-vite-ts":
+      return { framework: "react-vite", language: "typescript" };
+    case "react-vite-js":
+      return { framework: "react-vite", language: "javascript" };
+    case "expo-ts":
+      return { framework: "expo", language: "typescript" };
+    case "laravel":
+      return { framework: "laravel", language: "php" };
+  }
 }
 
 async function exists(filePath: string) {
@@ -38,114 +48,82 @@ async function exists(filePath: string) {
 }
 
 async function readPackageJson(
-  projectRoot: string
-): Promise<Record<string, any> | null> {
-  const packagePath = path.join(
-    projectRoot,
-    "package.json"
-  );
+  projectRoot: string,
+): Promise<Record<string, unknown> | null> {
+  const packagePath = path.join(projectRoot, "package.json");
 
   if (!(await exists(packagePath))) {
     return null;
   }
 
-  try {
-    const contents = await fs.readFile(
-      packagePath,
-      "utf8"
-    );
-
-    return JSON.parse(contents);
-  } catch {
-    return null;
-  }
+  return readJson(packagePath);
 }
 
 function hasDependency(
-  packageJson: Record<string, any> | null,
-  dependency: string
+  packageJson: Record<string, unknown> | null,
+  dependency: string,
 ) {
   if (!packageJson) {
     return false;
   }
 
-  return Boolean(
-    packageJson.dependencies?.[dependency] ||
-      packageJson.devDependencies?.[dependency]
+  return [packageJson.dependencies, packageJson.devDependencies].some(
+    (group) =>
+      !!group && typeof group === "object" && Object.hasOwn(group, dependency),
   );
 }
 
 export async function detectProject(
-  projectRoot = process.cwd()
+  projectRoot = process.cwd(),
 ): Promise<ProjectInfo> {
-  const packageJson =
-    await readPackageJson(projectRoot);
+  const state = await readProjectState(projectRoot);
+  const packageJson = await readPackageJson(projectRoot);
 
   let framework: Framework = "unknown";
   let language: Language = "unknown";
   let styling: Styling = "unknown";
 
-  // Expo
-  if (
-    hasDependency(packageJson, "expo")
-  ) {
-    framework = "expo";
-  }
+  if (state.stack) {
+    ({ framework, language } = projectTypeForStack(state.stack));
+  } else {
+    // Older projects have no saved stack, so inspect their files.
+    if (hasDependency(packageJson, "expo")) {
+      framework = "expo";
+    } else if (
+      hasDependency(packageJson, "react") &&
+      hasDependency(packageJson, "vite")
+    ) {
+      framework = "react-vite";
+    } else if (await exists(path.join(projectRoot, "artisan"))) {
+      framework = "laravel";
+    }
 
-  // React + Vite
-  else if (
-    hasDependency(packageJson, "react") &&
-    hasDependency(packageJson, "vite")
-  ) {
-    framework = "react-vite";
-  }
-
-  // Laravel
-  else if (
-    await exists(
-      path.join(projectRoot, "artisan")
-    )
-  ) {
-    framework = "laravel";
-  }
-
-  // Language
-  if (
-    await exists(
-      path.join(projectRoot, "tsconfig.json")
-    )
-  ) {
-    language = "typescript";
-  } else if (framework === "laravel") {
-    language = "php";
-  } else if (packageJson) {
-    language = "javascript";
+    if (await exists(path.join(projectRoot, "tsconfig.json"))) {
+      language = "typescript";
+    } else if (framework === "laravel") {
+      language = "php";
+    } else if (packageJson) {
+      language = "javascript";
+    }
   }
 
   // NativeWind
-  if (
-    hasDependency(packageJson, "nativewind")
-  ) {
+  if (hasDependency(packageJson, "nativewind")) {
     styling = "nativewind";
   }
 
   // Tailwind
-  else if (
-    hasDependency(packageJson, "tailwindcss")
-  ) {
+  else if (hasDependency(packageJson, "tailwindcss")) {
     styling = "tailwind";
   }
 
   // Basic Vite CSS
-  else if (
-    await exists(
-      path.join(projectRoot, "src", "index.css")
-    )
-  ) {
+  else if (await exists(path.join(projectRoot, "src", "index.css"))) {
     styling = "css";
   }
 
-  const packageManager = framework === "laravel" &&
+  const packageManager =
+    framework === "laravel" &&
     (await exists(path.join(projectRoot, "composer.lock")))
       ? "composer"
       : await detectPackageManager(projectRoot);
