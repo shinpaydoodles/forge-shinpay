@@ -5,8 +5,14 @@
   "main": "index.js",
   "scripts": {
     "build": "tsc",
+    "prepack": "npm run build",
     "dev": "tsx src/index.ts"
   },
+  "files": [
+    "bin",
+    "dist",
+    "boilerplates"
+  ],
   "bin": {
     "forge": "./bin/forge.js"
   },
