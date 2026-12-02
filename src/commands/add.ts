@@ -36,10 +36,6 @@ export function printPlan(plan: InstallPlan, repair = false) {
         `  Missing packages: ${feature.missingDependencies.join(", ")}`,
       );
   }
-  if (repair ? plan.features.some(needsRepair) : plan.features.some((f) => f.status !== "installed"))
-    console.log(
-      "\nConfiguration: update .forge.json after successful installation; provider wiring remains manual.",
-    );
   for (const command of plan.commands)
     console.log(`  ${command.command} ${command.args.join(" ")}`);
   if (plan.manager === "yarn" && plan.commands.length)
@@ -111,6 +107,7 @@ export async function addFeatures(
         "UNKNOWN_TEMPLATE",
       );
     }
+  console.log(`Project detected: ${projectStack}.`);
   let plan = await createInstallPlan(ids, root, manager, registry);
   printPlan(plan, options.repair);
   if (
@@ -147,7 +144,10 @@ export async function addFeatures(
     }
     return;
   }
-  if (options.dryRun) return;
+  if (options.dryRun) {
+    console.log("Dry run complete. No changes applied.");
+    return;
+  }
   if (plan.warnings.length)
     throw new ForgeError(plan.warnings.join(" "), "DEPENDENCY_ERROR");
   if (options.repair && !plan.features.some(needsRepair)) {
@@ -187,9 +187,13 @@ export async function addFeatures(
     }
   }
   await applyInstallPlan(plan, options);
-  console.log(
-    "\nFeature files and dependencies installed. Run forge doctor to check any remaining application setup.",
-  );
+  const files = plan.features.flatMap((feature) => feature.files);
+  const created = new Set(files.filter((file) => file.action === "create").map((file) => file.relative));
+  if (created.size)
+    console.log(`${options.repair ? "Restored" : "Created"} ${created.size} feature ${created.size === 1 ? "file" : "files"}.`);
+  if (files.some((file) => file.action === "customized" || file.action === "conflict"))
+    console.log("Preserved customized files.");
+  console.log(`Updated .forge.json. ${plan.requested.join(", ")} ${options.repair ? "repair" : "installation"} completed.`);
 }
 export const addCommand = new Command("add")
   .description("Install or safely repair add-on features")

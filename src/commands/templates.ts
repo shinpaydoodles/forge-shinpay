@@ -12,30 +12,24 @@ async function list(options: { search?: string; category?: string }) {
   header("Templates");
   const query = options.search?.toLowerCase() ?? "";
   const matches = (text: string) => text.toLowerCase().includes(query);
-  if (!options.category || options.category === "project") {
-    console.log("Project templates");
-    for (const item of projectTemplates)
-      if (matches(`${item.id} ${item.name}`))
-        console.log(`  ${item.id.padEnd(20)} ${item.name}`);
-  }
-  const registry = await loadRegistry();
-  const categories = [
-    ...new Set(
-      [...registry.values()].map((t) => t.manifest.category ?? "feature"),
-    ),
-  ].sort();
-  for (const category of categories) {
+  const groups = new Map<string, string[]>();
+  const projects = projectTemplates.filter((item) => matches(`${item.id} ${item.name}`));
+  if (projects.length && (!options.category || options.category === "project"))
+    groups.set("Project templates", projects.map((item) => `  ${item.id.padEnd(20)} ${item.name}`));
+  for (const { manifest } of (await loadRegistry()).values()) {
+    const category = manifest.category ?? "feature";
     if (options.category && options.category !== category) continue;
-    console.log(`\nAdd-ons: ${category}`);
-    for (const { manifest: m } of registry.values())
-      if (
-        (m.category ?? "feature") === category &&
-        matches(`${m.id} ${m.name} ${m.description ?? ""}`)
-      ) {
-        console.log(`  ${m.id.padEnd(20)} ${m.description ?? m.name}`);
-        console.log(`    Supports: ${m.frameworks.join(", ")}`);
-      }
+    if (!matches(`${manifest.id} ${manifest.name} ${manifest.description ?? ""}`)) continue;
+    const title = `Add-ons: ${category}`;
+    const rows = groups.get(title) ?? [];
+    rows.push(`  ${manifest.id.padEnd(20)} ${manifest.description ?? manifest.name}\n    Supports: ${manifest.frameworks.join(", ")}`);
+    groups.set(title, rows);
   }
+  if (!groups.size) {
+    console.log("No templates match your filters.");
+    return;
+  }
+  for (const [title, rows] of groups) console.log([title, ...rows].join("\n"));
   console.log(
     "\nUse forge templates info <template> for installation details.",
   );

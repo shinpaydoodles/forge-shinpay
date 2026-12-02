@@ -111,6 +111,8 @@ forge doctor --json
 
 Doctor is read-only and performs local checks for the Node version, manager availability, lockfile consistency, JSON validity, detected framework, tracked features, dependencies, generated files and interrupted installation markers. It checks Tailwind configuration and Supabase environment-variable names without printing values.
 
+If configuration is damaged, independent checks continue and `--json` still returns `checks` and `summary`. Dependency checks inspect declarations in `package.json`. Run the project build and exercise the feature to verify that the packages are installed and working.
+
 Provider checks look for AuthProvider and QueryProvider JSX in main/App files. This is a static heuristic; alternate entry points require manual verification. Supabase variables may instead be supplied by your build environment. A present value is not proof of a valid credential.
 
 Exit codes: 0 for success or warnings, 1 for failures, and 130 for handled cancellation. JSON output contains no branding or spinners. There is no `doctor --fix`; `--verbose` suggests reviewable repair commands.
