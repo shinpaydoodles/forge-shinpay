@@ -110,9 +110,9 @@ export async function addFeatures(
     }
   const plan = await createInstallPlan(ids, root, manager, registry);
   printPlan(plan);
-  if (options.dryRun || options.verify) {
+  if (options.verify) {
     if (
-      options.verify &&
+      plan.warnings.length > 0 ||
       plan.features.some(
         (f) => f.status !== "installed" && f.status !== "untracked",
       )
@@ -120,6 +120,7 @@ export async function addFeatures(
       process.exitCode = 1;
     return;
   }
+  if (options.dryRun) return;
   const duplicate = plan.features.every((f) => f.status === "installed");
   if (duplicate) {
     console.log("\nSelected features are already installed.");
@@ -185,7 +186,7 @@ export const addCommand = new Command("add")
   )
   .option(
     "--verify",
-    "Read-only feature verification; exit 1 for incomplete features",
+    "Check features without writes. Exit 1 for incomplete features or package-manager conflicts",
   )
   .option(
     "--repair",
