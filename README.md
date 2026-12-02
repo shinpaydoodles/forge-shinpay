@@ -48,7 +48,7 @@ Interactive creation shows a summary and asks for confirmation. `--yes` defaults
 
 An existing nonempty project offers add, inspect, rename and cancel choices. Noninteractive creation rejects it without changing its data. An existing empty directory is handled separately and populated only after confirmation.
 
-Generation takes place in a sibling `.forge-create-*` staging directory. Forge checks the destination again before moving the completed project into place. On failure it retains staging files and prints their location for review; it does not delete a user's existing project.
+Generation takes place in a sibling `.forge-create-*` staging directory. Forge rechecks the destination before publishing. If publication fails after Forge removes an empty destination, Forge attempts to recreate that directory and reports the staging path for recovery. If publication succeeds and staging cleanup fails, the project is ready to use and Forge prints the directory that needs cleanup.
 
 Forge uses official [Vite](https://vite.dev/guide/) and [Expo](https://docs.expo.dev/more/create-expo/) generators. They require network access and execute their own generator code. Dependency lifecycle scripts are disabled during Forge-managed install commands. Packages requiring such scripts may need a separate, explicitly reviewed setup step.
 

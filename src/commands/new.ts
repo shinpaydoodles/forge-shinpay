@@ -20,7 +20,8 @@ import {
 import { createInstallPlan } from "../boilerplates/plan.js";
 import { applyInstallPlan } from "../boilerplates/installer.js";
 import { loadRegistry, resolveTemplates } from "../boilerplates/loader.js";
-import { ForgeError } from "../utils/errors.js";
+import { ForgeError, safeMessage } from "../utils/errors.js";
+import { statOrNull } from "../utils/files.js";
 import { checkCancellation } from "../utils/cancellation.js";
 import { header, requireInteractive } from "../utils/ui.js";
 import { addFeatures } from "./add.js";
@@ -67,6 +68,7 @@ export async function scaffoldProject(
   await verifyPackageManager(manager, parent, runner);
   const staging = await fs.mkdtemp(path.join(parent, ".forge-create-"));
   const generated = path.join(staging, name);
+  let removedDirectoryMode: number | undefined;
   try {
     if (stack === "expo-ts")
       await generateExpoProject(name, manager, staging, runner);
@@ -86,25 +88,42 @@ export async function scaffoldProject(
       });
     checkCancellation();
     const destination = await inspectDestination(name, parent);
-    if (
-      destination.kind === "existing" ||
-      (initial.kind === "new" && destination.kind !== "new")
-    )
+    if (destination.kind !== initial.kind)
       throw new ForgeError(
         "Destination changed while creating the project. Generated files were retained for review.",
         "PROJECT_EXISTS",
       );
-    if (destination.kind === "empty") await fs.rmdir(destination.root);
+    if (destination.kind === "empty") {
+      const { mode } = await fs.lstat(destination.root);
+      await fs.rmdir(destination.root);
+      removedDirectoryMode = mode;
+    }
+    checkCancellation();
     await fs.rename(generated, destination.root);
-    await fs.rmdir(staging);
-    return destination.root;
   } catch (cause) {
+    let recovery = "";
+    if (removedDirectoryMode !== undefined) {
+      try {
+        await fs.mkdir(initial.root, { mode: removedDirectoryMode });
+        recovery = " Restored the empty destination directory.";
+      } catch (error) {
+        recovery = (error as NodeJS.ErrnoException).code === "EEXIST"
+          ? " Another entry now occupies the destination. Forge left it in place."
+          : ` Could not restore the empty destination at ${initial.root}: ${safeMessage(error)}.`;
+      }
+    }
     throw new ForgeError(
-      `Project creation failed. Original destination data was preserved. Staging files remain at ${staging}; inspect them before retrying or removing the directory.`,
+      `Project creation failed.${recovery} Inspect the staging directory at ${staging} before retrying.`,
       "PROJECT_ERROR",
       { cause },
     );
   }
+  try {
+    await fs.rmdir(staging);
+  } catch (error) {
+    console.warn(`[WARN] Project published at ${initial.root}. Could not remove staging directory ${staging}: ${safeMessage(error)}`);
+  }
+  return initial.root;
 }
 export async function createProject(
   name: string | undefined,
@@ -121,17 +140,23 @@ export async function createProject(
     }
     const destination = await inspectDestination(name);
     if (destination.kind !== "existing") break;
+    const forgeProject = await statOrNull(path.join(destination.root, ".forge.json"));
+    const packageProject = await statOrNull(path.join(destination.root, "package.json"));
+    const label = forgeProject ? "Forge project" : packageProject ? "Existing project" : "Nonempty directory";
+    const existing = `${label} at ${destination.root}.`;
     if (!process.stdin.isTTY || options.yes)
       throw new ForgeError(
-        "Project already exists. Run forge add inside it, or choose another name.",
+        `${existing} Choose another project name.`,
         "PROJECT_EXISTS",
       );
-    console.log(`Project "${name}" already exists.`);
+    console.log(existing);
     const action = await select({
       message: "What would you like to do?",
       choices: [
-        { name: "Add features to this project", value: "add" },
-        { name: "Inspect project configuration", value: "inspect" },
+        ...(forgeProject || packageProject ? [
+          { name: "Add features to this project", value: "add" },
+          { name: "Inspect project configuration", value: "inspect" },
+        ] : []),
         { name: "Choose another project name", value: "rename" },
         { name: "Cancel", value: "cancel" },
       ],
