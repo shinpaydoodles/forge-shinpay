@@ -110,7 +110,8 @@ export async function atomicWrite(file: string, text: string): Promise<void> {
       await handle.close();
     }
     await fs.rename(temp, file);
-  } finally {
+  } catch (cause) {
     await fs.rm(temp, { force: true });
+    throw cause;
   }
 }

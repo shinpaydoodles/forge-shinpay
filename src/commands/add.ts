@@ -1,7 +1,7 @@
 import { Command } from "commander";
 import { checkbox, confirm, select } from "@inquirer/prompts";
 import { loadRegistry } from "../boilerplates/loader.js";
-import { createInstallPlan, type InstallPlan } from "../boilerplates/plan.js";
+import { createInstallPlan, needsRepair, type InstallPlan } from "../boilerplates/plan.js";
 import { applyInstallPlan } from "../boilerplates/installer.js";
 import { detectProject } from "../project/detector.js";
 import { getProjectStackId } from "../boilerplates/compatibility.js";
@@ -21,22 +21,25 @@ export interface AddOptions {
   keepExisting?: boolean;
   packageManager?: string;
 }
-export function printPlan(plan: InstallPlan) {
+export function printPlan(plan: InstallPlan, repair = false) {
   console.log(
     `Package manager: ${plan.manager}\nRequested: ${plan.requested.join(", ")}\nInstallation order: ${plan.features.map((f) => f.id).join(" -> ")}`,
   );
   for (const feature of plan.features) {
     console.log(`\n${feature.id}: ${feature.status}`);
-    for (const file of feature.files)
-      console.log(`  ${file.action.padEnd(10)} ${file.relative}`);
+    for (const file of feature.files) {
+      const action = repair && file.action === "conflict" ? "preserve" : file.action;
+      console.log(`  ${action.padEnd(10)} ${file.relative}`);
+    }
     if (feature.missingDependencies.length)
       console.log(
         `  Missing packages: ${feature.missingDependencies.join(", ")}`,
       );
   }
-  console.log(
-    "\nConfiguration: update .forge.json after successful installation; provider wiring remains manual.",
-  );
+  if (repair ? plan.features.some(needsRepair) : plan.features.some((f) => f.status !== "installed"))
+    console.log(
+      "\nConfiguration: update .forge.json after successful installation; provider wiring remains manual.",
+    );
   for (const command of plan.commands)
     console.log(`  ${command.command} ${command.args.join(" ")}`);
   if (plan.manager === "yarn" && plan.commands.length)
@@ -108,43 +111,54 @@ export async function addFeatures(
         "UNKNOWN_TEMPLATE",
       );
     }
-  const plan = await createInstallPlan(ids, root, manager, registry);
-  printPlan(plan);
+  let plan = await createInstallPlan(ids, root, manager, registry);
+  printPlan(plan, options.repair);
+  if (
+    !options.verify && !options.repair && !options.dryRun &&
+    plan.features.every((f) => f.status === "installed")
+  ) {
+    console.log("\nSelected features are already installed.");
+    if (options.yes || !process.stdin.isTTY || !process.stdout.isTTY) return;
+    const action = await select({
+      message: "What would you like to do?",
+      choices: [
+        { name: "Skip", value: "skip" },
+        { name: "Verify installation", value: "verify" },
+        { name: "Repair installation", value: "repair" },
+        { name: "Cancel", value: "cancel" },
+      ],
+    });
+    if (action === "skip" || action === "cancel") return;
+    options = { ...options, verify: action === "verify", repair: action === "repair" };
+    plan = await createInstallPlan(ids, root, manager, registry);
+    printPlan(plan, options.repair);
+  }
   if (options.verify) {
     if (
       plan.warnings.length > 0 ||
       plan.features.some(
         (f) => f.status !== "installed" && f.status !== "untracked",
       )
-    )
+    ) {
       process.exitCode = 1;
+      console.log("Verification failed.");
+    } else {
+      console.log("Verification passed.");
+    }
     return;
   }
   if (options.dryRun) return;
-  const duplicate = plan.features.every((f) => f.status === "installed");
-  if (duplicate) {
-    console.log("\nSelected features are already installed.");
-    if (options.yes || !process.stdin.isTTY) return;
-    const action = await select({
-      message: "What would you like to do?",
-      choices: [
-        { name: "Skip", value: "skip" },
-        { name: "Verify installation", value: "verify" },
-        { name: "Repair configuration", value: "repair" },
-        { name: "Cancel", value: "cancel" },
-      ],
-    });
-    if (action === "verify" || action === "repair")
-      console.log(
-        "Required packages and generated files are present. Customized files were preserved. Use forge doctor for provider and environment checks.",
-      );
+  if (plan.warnings.length)
+    throw new ForgeError(plan.warnings.join(" "), "DEPENDENCY_ERROR");
+  if (options.repair && !plan.features.some(needsRepair)) {
+    console.log("\nSelected features have all required files and dependencies.");
     return;
   }
   if (
     plan.features.some((f) =>
       f.files.some((file) => file.action === "conflict"),
     ) &&
-    !options.keepExisting
+    !options.keepExisting && !options.repair
   ) {
     requireInteractive();
     const action = await select({

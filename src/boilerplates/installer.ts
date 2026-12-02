@@ -5,6 +5,7 @@ import {
   createInstallPlan,
   dependencyGroups,
   hash,
+  needsRepair,
   type InstallPlan,
 } from "./plan.js";
 import { packageSpec } from "./manifest.js";
@@ -17,11 +18,13 @@ import {
   runProcess,
   verifyPackageManager,
   getDependencyInstallCommand,
+  inspectPackageManager,
   isYarnClassic,
   type Runner,
 } from "../project/package-manager.js";
 
 export interface ApplyOptions {
+  repair?: boolean;
   keepExisting?: boolean;
   runner?: Runner;
   verifyManager?: boolean;
@@ -33,7 +36,7 @@ export async function applyInstallPlan(
   if (plan.warnings.length)
     throw new ForgeError(plan.warnings.join(" "), "DEPENDENCY_ERROR");
   if (
-    !options.keepExisting &&
+    !options.keepExisting && !options.repair &&
     plan.features.some((f) =>
       f.files.some((file) => file.action === "conflict"),
     )
@@ -43,23 +46,11 @@ export async function applyInstallPlan(
       "FILE_CONFLICT",
     );
   }
-  if (plan.features.every((f) => f.status === "installed")) return;
+  const featuresToUpdate = options.repair
+    ? plan.features.filter(needsRepair)
+    : plan.features;
+  if (featuresToUpdate.every((f) => f.status === "installed")) return;
   const runner = options.runner ?? runProcess;
-  const state = await readProjectState(plan.root);
-  const statePath = await containedPath(plan.root, ".forge.json");
-  const previousState = (await statOrNull(statePath))
-    ? await fs.readFile(statePath)
-    : null;
-  if (
-    plan.stateHash !== (previousState ? hash(previousState) : null) ||
-    plan.packageHash !==
-      hash(await fs.readFile(path.join(plan.root, "package.json")))
-  ) {
-    throw new ForgeError(
-      "Project metadata changed after preflight. Run the command again.",
-      "STALE_PLAN",
-    );
-  }
   const lockPath = await containedPath(plan.root, ".forge-install.lock");
   let lock;
   try {
@@ -75,6 +66,8 @@ export async function applyInstallPlan(
   const directories: string[] = [];
   let completed = false;
   let rollbackFailed = false;
+  let preflightComplete = false;
+  let dependencyInstallAttempted = false;
   try {
     await lock.writeFile(
       JSON.stringify(
@@ -94,6 +87,32 @@ export async function applyInstallPlan(
     );
     await lock.sync();
     // Recheck the entire plan before the first external installation or managed write.
+    const statePath = await containedPath(plan.root, ".forge.json");
+    const previousState = (await statOrNull(statePath))
+      ? await fs.readFile(statePath)
+      : null;
+    const packagePath = await containedPath(plan.root, "package.json");
+    if (
+      plan.stateHash !== (previousState ? hash(previousState) : null) ||
+      !(await statOrNull(packagePath)) ||
+      plan.packageHash !== hash(await fs.readFile(packagePath))
+    ) {
+      throw new ForgeError(
+        "Project metadata changed after preflight. Run the command again.",
+        "STALE_PLAN",
+      );
+    }
+    const state = await readProjectState(plan.root);
+    const { manager, warnings } = await inspectPackageManager(
+      plan.root,
+      plan.explicitManager,
+    );
+    if (manager !== plan.manager || warnings.length) {
+      throw new ForgeError(
+        [`Package-manager evidence changed after preflight (planned ${plan.manager}, selected ${manager}).`, ...warnings, "Run the command again."].join(" "),
+        "STALE_PLAN",
+      );
+    }
     for (const feature of plan.features)
       for (const file of feature.files) {
         const target = await containedPath(plan.root, file.relative);
@@ -118,17 +137,16 @@ export async function applyInstallPlan(
             "A file changed after preflight. Run the command again.",
             "STALE_PLAN",
           );
+        if (file.action !== "create") continue;
         let writable = path.dirname(target);
         while (!(await statOrNull(writable))) writable = path.dirname(writable);
         await fs.access(writable, constants.W_OK);
       }
+    preflightComplete = true;
     if (plan.commands.length) {
-      if (options.verifyManager !== false)
+      if (plan.manager !== "yarn" && options.verifyManager !== false)
         await verifyPackageManager(plan.manager, plan.root, runner);
-      const classic =
-        plan.manager === "yarn" && !options.runner
-          ? await isYarnClassic(plan.root)
-          : false;
+      const classic = await isYarnClassic(plan.manager, plan.root, runner);
       for (const [dev, specs] of [
         [false, plan.dependencies],
         [true, plan.devDependencies],
@@ -140,6 +158,7 @@ export async function applyInstallPlan(
             dev,
             classic,
           );
+          dependencyInstallAttempted = true;
           await runner(command.command, command.args, plan.root);
         }
     }
@@ -186,7 +205,7 @@ export async function applyInstallPlan(
       );
     state.packageManager = plan.manager;
     state.features ??= {};
-    for (const feature of plan.features) {
+    for (const feature of featuresToUpdate) {
       if (!state.installed.includes(feature.id))
         state.installed.push(feature.id);
       const previous = state.features[feature.id];
@@ -207,6 +226,7 @@ export async function applyInstallPlan(
     await writeProjectState(plan.root, state);
     completed = true;
   } catch (cause) {
+    if (!preflightComplete) throw cause;
     for (const entry of created.reverse()) {
       try {
         if (hash(await fs.readFile(entry.file)) === entry.hash)
@@ -223,8 +243,16 @@ export async function applyInstallPlan(
         /* Retain nonempty directories. */
       }
     }
+    const fileRecovery = rollbackFailed
+      ? "Forge could not remove every new feature file. Review the paths listed in .forge-install.lock."
+      : created.length
+        ? "Forge removed the feature files it created."
+        : "Forge created no feature files.";
+    const dependencyRecovery = dependencyInstallAttempted
+      ? `${plan.manager} may have changed package.json, lockfiles, or installed dependencies. Inspect those changes before retrying.`
+      : "Forge did not attempt a dependency install.";
     throw new ForgeError(
-      `Installation failed; ${rollbackFailed ? "some managed files need manual review (see .forge-install.lock)" : "new Forge files were rolled back"}. Package-manager changes may remain; inspect package.json and lockfiles, then run forge doctor before retrying.`,
+      `Installation failed. ${fileRecovery} Forge did not update .forge.json. ${dependencyRecovery}`,
       "INSTALLATION_FAILED",
       { cause },
     );

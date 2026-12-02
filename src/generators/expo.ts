@@ -40,10 +40,7 @@ export async function generateExpoProject(
   const create = getExpoCreateCommand(manager, name);
   await runner(create.command, create.args, parent);
   const root = path.resolve(parent, name);
-  const classic =
-    manager === "yarn" && runner === runProcess
-      ? await isYarnClassic(root)
-      : false;
+  const classic = await isYarnClassic(manager, root, runner);
   const install = getProjectInstallCommand(manager, classic);
   await runner(install.command, install.args, root);
 }

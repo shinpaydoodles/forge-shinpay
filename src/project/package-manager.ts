@@ -1,5 +1,6 @@
 import path from "node:path";
 import { execa } from "execa";
+import { parse } from "semver";
 import { readJson, statOrNull } from "../utils/files.js";
 import { ForgeError } from "../utils/errors.js";
 import {
@@ -21,17 +22,18 @@ export type Runner = (
   command: string,
   args: string[],
   cwd: string,
-) => Promise<void>;
+) => Promise<string | void>;
 export const runProcess: Runner = async (command, args, cwd) => {
   try {
     checkCancellation();
-    await execa(command, args, {
+    const result = await execa(command, args, {
       cwd,
       stdio: "pipe",
       shell: false,
       env: { YARN_ENABLE_SCRIPTS: "false" },
       cancelSignal: cancellationSignal,
     });
+    return result.stdout;
   } catch (cause) {
     const code = (cause as { exitCode?: number }).exitCode;
     throw new ForgeError(
@@ -47,7 +49,7 @@ export async function verifyPackageManager(
   runner: Runner = runProcess,
 ) {
   try {
-    await runner(manager, ["--version"], cwd);
+    return await runner(manager, ["--version"], cwd);
   } catch (cause) {
     throw new ForgeError(
       `${manager} is unavailable. Install or enable ${manager}, then retry.`,
@@ -87,12 +89,17 @@ export function getProjectInstallCommand(
     ],
   };
 }
-export async function isYarnClassic(root: string): Promise<boolean> {
-  const result = await execa("yarn", ["--version"], {
-    cwd: root,
-    shell: false,
-  });
-  return result.stdout.trim().startsWith("1.");
+export async function isYarnClassic(
+  manager: PackageManager,
+  root: string,
+  runner: Runner = runProcess,
+): Promise<boolean> {
+  if (manager !== "yarn") return false;
+  const output = await verifyPackageManager(manager, root, runner);
+  const version = typeof output === "string" ? parse(output.trim()) : null;
+  if (!version || version.major < 1)
+    throw new ForgeError("Could not determine the Yarn version.", "DEPENDENCY_ERROR");
+  return version.major === 1;
 }
 export const lockfiles: Record<string, PackageManager> = {
   "package-lock.json": "npm",

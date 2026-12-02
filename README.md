@@ -72,6 +72,8 @@ The plan lists feature status, prerequisites, dependencies, file operations, met
 
 A package alone is not a complete feature. Forge checks recorded state, dependencies and generated files. Repeated complete installs skip package commands and file writes. Repair creates missing files and installs missing packages, preserving customized files. It does not rewrite user code or rewire providers.
 
+Successful installs, repairs, and duplicate skips exit 0. A duplicate skip displays any package-manager conflict and leaves the project untouched. In the duplicate menu, Verify and Repair recheck the project using the same workflows as `--verify` and `--repair`. A package-manager conflict blocks either workflow and any attempted install with exit 1. Failed installations also exit 1.
+
 Conflicting untracked files offer keep or cancel. `--keep-existing` explicitly preserves them; it never means overwrite. File contents you retain may require manual compatibility review. There is no automatic backup-and-replace or diff viewer in this release.
 
 Dependencies declared in either dependencies or devDependencies are recognized. Existing package scopes are preserved. Manifests may separately request new development dependencies. Built-in features require Supabase JS 2.x, Zustand 5.x and TanStack Query 5.x. Installed resolutions remain recorded in the selected manager's lockfile. Semver requirements are checked conservatively: an existing declared range must be a subset of the requested range; unsupported URL/workspace specs with a constrained requirement need manual review.
@@ -136,7 +138,7 @@ Writes use a temporary file, flush, and rename. Corrupt or unsupported future ve
 
 Forge acquires `.forge-install.lock` during an add-on installation. This records intended new file paths and hashes, not credentials. Caught failures roll back newly created, unchanged Forge files and leave existing files intact. Files modified by another actor are retained for manual review.
 
-Package-manager operations are not atomic. Dependency files, caches or node_modules may change even when an installation fails. Inspect package.json and your lockfile, then run doctor before retrying.
+Forge commits `.forge.json` after dependency installation and feature file creation succeed. If an earlier step fails, Forge leaves the state file as it finds it, including concurrent edits. If a dependency install was attempted, the package manager may have changed `package.json`, lockfiles, caches, or `node_modules` even if Forge removed every feature file it created. Inspect those changes before retrying.
 
 After a hard interruption, inspect `.forge-install.lock` and its listed files. Confirm no Forge process is running before manually removing a stale marker. Do not blindly remove an active lock. Partial generated files are reviewed as conflicts on retry. Normal Ctrl+C attempts graceful cancellation; forced process termination requires this recovery procedure.
 
