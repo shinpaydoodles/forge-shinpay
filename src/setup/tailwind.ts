@@ -60,9 +60,7 @@ export async function setupTailwind(
       manager,
       missing,
       true,
-      manager === "yarn" && runner === runProcess
-        ? await isYarnClassic(root)
-        : false,
+      await isYarnClassic(manager, root, runner),
     );
     await runner(command.command, command.args, root);
   }

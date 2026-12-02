@@ -40,10 +40,15 @@ export interface PlannedFeature {
   files: PlannedFile[];
   missingDependencies: string[];
 }
+export function needsRepair(feature: PlannedFeature): boolean {
+  return feature.missingDependencies.length > 0 ||
+    feature.files.some((file) => file.action === "create");
+}
 export interface InstallPlan {
   root: string;
   requested: string[];
   manager: PackageManager;
+  explicitManager?: PackageManager;
   warnings: string[];
   features: PlannedFeature[];
   dependencies: string[];
@@ -170,6 +175,7 @@ export async function createInstallPlan(
     root,
     requested: ids,
     manager: manager.manager,
+    explicitManager: explicit,
     warnings: manager.warnings,
     features: [],
     dependencies: [],

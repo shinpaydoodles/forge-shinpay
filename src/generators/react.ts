@@ -38,10 +38,7 @@ export async function generateReactProject(
   const create = getCreateCommand(manager, name, template);
   await runner(create.command, create.args, parent);
   const root = path.resolve(parent, name);
-  const classic =
-    manager === "yarn" && runner === runProcess
-      ? await isYarnClassic(root)
-      : false;
+  const classic = await isYarnClassic(manager, root, runner);
   const install = getProjectInstallCommand(manager, classic);
   console.log(`Installing project dependencies with ${manager}...`);
   await runner(install.command, install.args, root);
