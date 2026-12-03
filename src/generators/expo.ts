@@ -1,8 +1,5 @@
-import path from "node:path";
 import {
   runProcess,
-  getProjectInstallCommand,
-  isYarnClassic,
   type PackageManager,
   type Runner,
 } from "../project/package-manager.js";
@@ -39,8 +36,4 @@ export async function generateExpoProject(
   console.log("Creating Expo project...");
   const create = getExpoCreateCommand(manager, name);
   await runner(create.command, create.args, parent);
-  const root = path.resolve(parent, name);
-  const classic = await isYarnClassic(manager, root, runner);
-  const install = getProjectInstallCommand(manager, classic);
-  await runner(install.command, install.args, root);
 }

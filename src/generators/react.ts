@@ -1,8 +1,5 @@
-import path from "node:path";
 import {
   runProcess,
-  getProjectInstallCommand,
-  isYarnClassic,
   type PackageManager,
   type Runner,
 } from "../project/package-manager.js";
@@ -37,9 +34,4 @@ export async function generateReactProject(
   console.log("Creating React + Vite project...");
   const create = getCreateCommand(manager, name, template);
   await runner(create.command, create.args, parent);
-  const root = path.resolve(parent, name);
-  const classic = await isYarnClassic(manager, root, runner);
-  const install = getProjectInstallCommand(manager, classic);
-  console.log(`Installing project dependencies with ${manager}...`);
-  await runner(install.command, install.args, root);
 }

@@ -4,10 +4,13 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { generateReactProject } from "../generators/react.js";
 import { generateExpoProject } from "../generators/expo.js";
-import { setupTailwind } from "../setup/tailwind.js";
+import { configureTailwind, installTailwind } from "../setup/tailwind.js";
 import { setProjectMetadata } from "../project/state.js";
 import {
   isPackageManager,
+  isYarnClassic,
+  getProjectInstallCommand,
+  inspectPackageManager,
   verifyPackageManager,
   runProcess,
   type PackageManager,
@@ -68,6 +71,22 @@ export async function scaffoldProject(
   await verifyPackageManager(manager, parent, runner);
   const staging = await fs.mkdtemp(path.join(parent, ".forge-create-"));
   const generated = path.join(staging, name);
+  // pnpm's Windows junctions and command shims can contain absolute paths.
+  const installAfterPublication = manager === "pnpm";
+  async function installProject(root: string) {
+    checkCancellation();
+    const { warnings } = await inspectPackageManager(root, manager);
+    if (warnings.length) throw new ForgeError(warnings.join(" "), "DEPENDENCY_ERROR");
+    const classic = await isYarnClassic(manager, root, runner);
+    if (manager === "yarn" && !classic)
+      await fs.writeFile(path.join(root, ".yarnrc.yml"), "nodeLinker: node-modules\n", { flag: "wx" });
+    const command = getProjectInstallCommand(manager, classic);
+    console.log(`Installing project dependencies with ${manager}...`);
+    await runner(command.command, command.args, root);
+    if (tailwind) await installTailwind(root, manager, runner);
+    if (features.length)
+      await applyInstallPlan(await createInstallPlan(features, root, manager), { runner });
+  }
   let removedDirectoryMode: number | undefined;
   try {
     if (stack === "expo-ts")
@@ -81,11 +100,8 @@ export async function scaffoldProject(
         runner,
       );
     await setProjectMetadata(generated, stack, manager);
-    if (tailwind) await setupTailwind(generated, manager, runner);
-    if (features.length)
-      await applyInstallPlan(await createInstallPlan(features, generated), {
-        runner,
-      });
+    if (tailwind) await configureTailwind(generated);
+    if (!installAfterPublication) await installProject(generated);
     checkCancellation();
     const destination = await inspectDestination(name, parent);
     if (destination.kind !== initial.kind)
@@ -122,6 +138,17 @@ export async function scaffoldProject(
     await fs.rmdir(staging);
   } catch (error) {
     console.warn(`[WARN] Project published at ${initial.root}. Could not remove staging directory ${staging}: ${safeMessage(error)}`);
+  }
+  if (installAfterPublication) {
+    try {
+      await installProject(initial.root);
+    } catch (cause) {
+      throw new ForgeError(
+        `Project published at ${initial.root}, but setup is incomplete. Review package.json, the lockfile, and .forge.json in that directory before resuming setup. Run forge doctor there for diagnostics.`,
+        "PROJECT_SETUP_INCOMPLETE",
+        { cause },
+      );
+    }
   }
   return initial.root;
 }

@@ -48,7 +48,9 @@ Interactive creation shows a summary and asks for confirmation. `--yes` defaults
 
 An existing nonempty project offers add, inspect, rename and cancel choices. Noninteractive creation rejects it without changing its data. An existing empty directory is handled separately and populated only after confirmation.
 
-Generation takes place in a sibling `.forge-create-*` staging directory. Forge rechecks the destination before publishing. If publication fails after Forge removes an empty destination, Forge attempts to recreate that directory and reports the staging path for recovery. If publication succeeds and staging cleanup fails, the project is ready to use and Forge prints the directory that needs cleanup.
+Generation takes place in a sibling `.forge-create-*` staging directory. Forge rechecks the destination before publishing. If publication fails after Forge removes an empty destination, Forge attempts to recreate that directory and reports the staging path for recovery. A staging cleanup warning identifies the directory that needs attention.
+
+For pnpm, Forge publishes the generated sources first, then installs the project, Tailwind dependencies, and requested features at the final path. This keeps Windows junctions and command shims valid. If setup fails after publication, Forge retains the project and reports its location. Inside that directory, review `package.json`, `pnpm-lock.yaml`, and `.forge.json`. Retry the base install with `pnpm install --ignore-scripts`. If Tailwind was requested, check for the `tailwindcss` and `@tailwindcss/vite` development dependencies. Use `forge add <feature> --repair --yes` for incomplete add-ons.
 
 Forge uses official [Vite](https://vite.dev/guide/) and [Expo](https://docs.expo.dev/more/create-expo/) generators. They require network access and execute their own generator code. Dependency lifecycle scripts are disabled during Forge-managed install commands. Packages requiring such scripts may need a separate, explicitly reviewed setup step.
 
@@ -85,6 +87,8 @@ Precedence: explicit command selection, `.forge.json`, package.json `packageMana
 Doctor reports conflicting evidence. Installation stops on conflicting metadata or lockfiles so Forge cannot create a competing lockfile. Align your metadata and intentionally retain the correct lockfile before retrying. Forge never deletes lockfiles to resolve a conflict.
 
 Availability is checked before installation. Process arguments are passed as arrays without shell interpolation. There is no forced peer-dependency bypass. Yarn Classic receives `--ignore-scripts`; modern Yarn uses `YARN_ENABLE_SCRIPTS=false`.
+
+V1 supports modern Yarn projects with the conventional `node_modules` layout. For a new project using Yarn 2 or later, `forge new` creates a project-local `.yarnrc.yml` containing `nodeLinker: node-modules` before the first dependency install. Yarn Classic uses its own defaults. Existing projects keep their linker configuration when adding or repairing features. Full Plug'n'Play support is deferred.
 
 ## Discover templates
 

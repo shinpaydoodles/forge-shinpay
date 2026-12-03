@@ -18,11 +18,7 @@ import { dependencyGroups } from "../boilerplates/plan.js";
 import { markInstalled } from "../project/state.js";
 
 // Called only on the freshly generated staging project, before publication.
-export async function setupTailwind(
-  root: string,
-  manager: PackageManager,
-  runner: Runner = runProcess,
-) {
+export async function configureTailwind(root: string) {
   const ts = await containedPath(root, "vite.config.ts");
   const config = (await statOrNull(ts))
     ? ts
@@ -48,6 +44,15 @@ export async function setupTailwind(
   const nextCss = /@import\s+["']tailwindcss["']/.test(originalCss)
     ? originalCss
     : '@import "tailwindcss";\n\n' + originalCss;
+  if (nextConfig !== originalConfig) await atomicWrite(config, nextConfig);
+  if (nextCss !== originalCss) await atomicWrite(css, nextCss);
+}
+
+export async function installTailwind(
+  root: string,
+  manager: PackageManager,
+  runner: Runner = runProcess,
+) {
   const pkg = await readJson(path.join(root, "package.json"));
   if (!pkg) throw new ForgeError("Missing package.json.", "PROJECT_ERROR");
   const groups = dependencyGroups(pkg);
@@ -64,17 +69,5 @@ export async function setupTailwind(
     );
     await runner(command.command, command.args, root);
   }
-  try {
-    if (nextConfig !== originalConfig) await atomicWrite(config, nextConfig);
-    if (nextCss !== originalCss) await atomicWrite(css, nextCss);
-    await markInstalled(root, "tailwind");
-  } catch (cause) {
-    await atomicWrite(config, originalConfig);
-    await atomicWrite(css, originalCss);
-    throw new ForgeError(
-      "Tailwind setup failed; original configuration restored. Review dependency files before retrying.",
-      "CONFIGURATION_ERROR",
-      { cause },
-    );
-  }
+  await markInstalled(root, "tailwind");
 }
