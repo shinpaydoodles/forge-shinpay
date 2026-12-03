@@ -23,7 +23,7 @@ If PowerShell blocks npm.ps1, use `npm.cmd` (and `npx.cmd`) instead. No executio
 | ------- | -------------- | --------------------------------------------- |
 | Project | react-vite-ts  | React + Vite + TypeScript                     |
 | Project | react-vite-js  | React + Vite + JavaScript                     |
-| Project | expo-ts        | Existing Expo + TypeScript generator retained |
+| Project | expo-ts        | Expo SDK 58 + TypeScript with Expo Router and web support |
 | Add-on  | zustand        | React + Vite + TypeScript                     |
 | Add-on  | tanstack-query | React + Vite + TypeScript                     |
 | Add-on  | supabase       | React + Vite + TypeScript                     |
@@ -53,6 +53,8 @@ Generation takes place in a sibling `.forge-create-*` staging directory. Forge r
 For pnpm, Forge publishes the generated sources first, then installs the project, Tailwind dependencies, and requested features at the final path. This keeps Windows junctions and command shims valid. If setup fails after publication, Forge retains the project and reports its location. Inside that directory, review `package.json`, `pnpm-lock.yaml`, and `.forge.json`. Retry the base install with `pnpm install --ignore-scripts`. If Tailwind was requested, check for the `tailwindcss` and `@tailwindcss/vite` development dependencies. Use `forge add <feature> --repair --yes` for incomplete add-ons.
 
 Forge uses official [Vite](https://vite.dev/guide/) and [Expo](https://docs.expo.dev/more/create-expo/) generators. They require network access and execute their own generator code. Dependency lifecycle scripts are disabled during Forge-managed install commands. Packages requiring such scripts may need a separate, explicitly reviewed setup step.
+
+For `expo-ts`, Forge pins `create-expo@5.1.10` and `expo-template-default@58.0.37`. npm and Yarn use `npx` to launch the generator. The selected package manager installs the app dependencies and records their resolved versions in its lockfile.
 
 ## Add, verify and repair features
 

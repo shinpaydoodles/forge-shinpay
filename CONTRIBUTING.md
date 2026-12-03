@@ -45,3 +45,13 @@ Do not put tokens, private credentials, personal data or production environment 
 For each change, compile with `npm run build`, launch the CLI, inspect command help and the template catalog, and manually exercise affected workflows in a disposable project. Check preservation of existing files and recovery when relevant. Report the actual platform and package managers exercised; prior Windows results do not establish Linux/macOS coverage.
 
 Before publishing, inspect `npm pack --dry-run`, install the tarball in a temporary consumer, verify built-in templates are included, and resolve license/package-name ownership. Publishing and pushing require explicit authorization.
+
+For Expo acceptance, use the installed tarball to run `forge new mobile-app --stack expo-ts --package-manager npm --yes` in a fresh directory. From `mobile-app`, run these checks in order before editing application source or starting the dev server. Each command must exit 0.
+
+```sh
+npx --no-install tsc --noEmit
+npx --no-install expo install --check
+npx --no-install expo export --platform web
+```
+
+When changing either Expo pin, generate the same template directly with the pinned `create-expo` and compare results. Recheck the SDK stylesheet declarations and the web tab button's forwarded ref before carrying either compatibility adjustment forward.
